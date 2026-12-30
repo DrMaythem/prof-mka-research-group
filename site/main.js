@@ -95,7 +95,7 @@ if($('rankDirectory')){
  }
  const members=[...people.values()].sort((a,b)=>a.Name.localeCompare(b.Name));
  set('rankMemberCount',String(members.length));
- function memberCard(m){
+ function memberCard(m,category){
    const member=e('article','rank-member');
    const portrait=e('div','member-avatar');const initials=String(m.Name).trim().split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();
    const fallback=e('span','avatar-initials',initials);fallback.setAttribute('aria-hidden','true');portrait.append(fallback);
@@ -106,7 +106,13 @@ if($('rankDirectory')){
    if(m.Role)details.append(e('p','member-role',m.Role));
    if(m.Expertise)details.append(e('p','member-expertise',m.Expertise));
    addLink(details,'Academic profile ↗',m.Link,'member-profile');
-   member.append(portrait,details);return member;
+   member.append(portrait,details);
+   if(category&&safeImg(category.Logo)){
+     const emblem=e('img','member-category-emblem');emblem.src=safeImg(category.Logo);
+     emblem.alt=category.Category+' badge';emblem.title=category.Category;emblem.loading='lazy';
+     member.classList.add('with-category-emblem');member.append(emblem);
+   }
+   return member;
  }
  function renderRanks(){
    const q=normalize($('rankSearch').value), directory=$('rankDirectory');directory.replaceChildren();
@@ -128,7 +134,7 @@ if($('rankDirectory')){
        const badge=e('img','rank-section-badge');badge.src=safeImg(c.Logo)||'assets/logo.webp';badge.alt=c.Category+' badge';badge.loading='lazy';
        const caption=e('div','rank-section-caption');caption.append(e('h3','',c.Category),e('p','rank-count',filtered.length+' member'+(filtered.length===1?'':'s')));
        header.append(badge,caption);section.append(header);
-       if(filtered.length){const cards=e('div','rank-member-list');for(const m of filtered)cards.append(memberCard(m));section.append(cards)}
+       if(filtered.length){const cards=e('div','rank-member-list');for(const m of filtered)cards.append(memberCard(m,c));section.append(cards)}
        grid.append(section);count++;
      }
      if(grid.children.length){group.append(grid);directory.append(group)}
@@ -173,7 +179,19 @@ if($('collaborationList')){
   if(!filtered.length){grid.append(e('p','empty',affiliations.length?'No collaborators in this country.':'No verified external affiliations have been listed yet.'));return}
   const seen=new Set();
   for(const r of filtered){const id=[r.Collaborator,r.Institution,countryName(r.Country)].map(norm).join('|');if(seen.has(id))continue;seen.add(id);
-   const c=e('article','collaborator-card');meta(c,[countryName(r.Country)||'Country not specified']);c.append(e('h3','',r.Collaborator),e('p','',r.Institution));if(r.Country&&String(r.Country).trim()!==countryName(r.Country))c.append(e('p','',r.Country));if(r.Description)c.append(e('p','',r.Description));addLink(c,'Reference ↗',r.Link,'doi');grid.append(c)
+   const c=e('article','collaborator-card');
+   const initials=String(r.Collaborator).trim().split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();
+   const header=e('div','collaborator-card-head');
+   const avatar=e('span','collaborator-avatar',initials);avatar.setAttribute('aria-hidden','true');
+   const identity=e('div','collaborator-identity');identity.append(e('h3','',r.Collaborator),e('p','collaborator-institution',r.Institution));
+   header.append(avatar,identity);c.append(header);
+   const info=e('div','collaborator-info');
+   const location=e('span','collaborator-country',countryName(r.Country)||'Country not specified');info.append(location);
+   if(r.Country&&String(r.Country).trim()!==countryName(r.Country))info.append(e('span','collaborator-location',r.Country));
+   c.append(info);
+   if(r.Description)c.append(e('p','collaborator-description',r.Description));
+   const ref=link('Reference ↗',r.Link,'collaborator-link');if(ref)c.append(ref);
+   grid.append(c)
   }
  }
  $('collabCountry').addEventListener('change',renderCollaborators);renderCollaborators();
