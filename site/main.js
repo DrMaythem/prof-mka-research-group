@@ -2,6 +2,14 @@
 const $=id=>document.getElementById(id);
 const e=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined&&text!==null)x.textContent=text;return x};
 
+// Prefer the repository's genuine GIF. Fall back only if the asset is absent or unreadable.
+for(const logo of document.querySelectorAll('.nav-animated-logo')){
+ const fallbackSources=['assets/animated-logo.png','assets/logo.webp'];let next=0;
+ const fallback=()=>{if(next<fallbackSources.length)logo.src=fallbackSources[next++]};
+ logo.addEventListener('error',fallback);
+ if(logo.complete&&!logo.naturalWidth)fallback();
+}
+
 const mainTemplate=document.querySelector("main").cloneNode(true);
 const theme=$('theme');
 try{if(localStorage.getItem('mka-theme')==='dark')document.body.classList.add('dark')}catch{}
@@ -108,9 +116,10 @@ if($('rankDirectory')){
    addLink(details,'Academic profile ↗',m.Link,'member-profile');
    member.append(portrait,details);
    if(category&&safeImg(category.Logo)){
-     const emblem=e('img','member-category-emblem');emblem.src=safeImg(category.Logo);
-     emblem.alt=category.Category+' badge';emblem.title=category.Category;emblem.loading='lazy';
-     member.classList.add('with-category-emblem');member.append(emblem);
+     const watermark=e('img','member-category-watermark');watermark.src=safeImg(category.Logo);
+     watermark.alt='';watermark.setAttribute('aria-hidden','true');watermark.loading='lazy';
+     watermark.addEventListener('error',()=>watermark.remove());
+     member.classList.add('with-category-watermark');member.prepend(watermark);
    }
    return member;
  }

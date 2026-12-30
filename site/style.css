@@ -105,11 +105,6 @@ body.dark[data-page="members"],body.dark[data-page="collaborations"]{
   transform:translateY(-2px);border-color:var(--accent);box-shadow:0 16px 36px rgba(16,103,143,.14),inset 0 1px 0 var(--glass-highlight);
 }
 .rank-member{min-height:158px;padding:19px;gap:16px}
-.rank-member.with-category-emblem{padding-right:84px}
-.member-category-emblem{
- position:absolute;top:13px;right:13px;width:59px;height:59px;object-fit:contain;
- border-radius:50%;filter:drop-shadow(0 3px 5px rgba(1,31,58,.22));background:#fff;z-index:2;
-}
 .rank-member .member-avatar{border-radius:16px;box-shadow:0 4px 14px rgba(14,55,91,.13);outline:1px solid var(--glass-highlight);outline-offset:2px;}
 .rank-member .member-details h4{font-weight:760}
 .rank-member .member-profile{display:inline-flex;border-radius:30px;padding:5px 10px;background:color-mix(in srgb,var(--accent) 8%,transparent);text-decoration:none}
@@ -169,11 +164,8 @@ body.dark .collaborator-country{background:#104c48;color:#b3f5e7;border-color:#2
 .collaborator-card .collaborator-description{color:var(--ink);margin:0;font-size:14px;line-height:1.5}
 .collaborator-link{display:inline-flex;align-items:center;color:var(--accent);font-size:13px;font-weight:700;padding:7px 12px;border:1px solid var(--glass-border);border-radius:12px;margin-top:auto;background:color-mix(in srgb,var(--accent) 5%,transparent)}
 .collaborator-link:hover{background:color-mix(in srgb,var(--accent) 13%,transparent)}
-@media(max-width:850px){.rank-member.with-category-emblem{padding-right:71px}.member-category-emblem{width:49px;height:49px;top:12px;right:12px}}
 @media(max-width:600px){
  .rank-member{border-radius:20px;min-height:138px;padding:14px;gap:10px}
- .rank-member.with-category-emblem{padding-right:62px}
- .member-category-emblem{width:42px;height:42px;top:10px;right:10px}
  .rank-member .member-avatar{flex-basis:72px;width:72px;height:99px}
  .rank-member .member-details h4{font-size:16px}
  .collaboration-page{padding-top:24px}
@@ -189,5 +181,48 @@ body.dark .collaborator-country{background:#104c48;color:#b3f5e7;border-color:#2
  .collaborator-identity h3{font-size:18px}
  .collaboration-page .collaboration-subhead{margin-top:28px}
 }
-@media(max-width:350px){.rank-member.with-category-emblem{padding-right:53px}.member-category-emblem{width:34px;height:34px}.rank-member .member-avatar{width:62px;flex-basis:62px;height:85px}}
+@media(max-width:350px){.rank-member .member-avatar{width:62px;flex-basis:62px;height:85px}}
 @media(prefers-reduced-motion:reduce){.rank-member,.collaborator-card{transition:none}.rank-member:hover,.collaborator-card:hover{transform:none}}
+
+/* Version 6 — correctly named animated GIF and a right-side graduated rank watermark. */
+.nav .brand .nav-animated-logo{
+ background:transparent;
+ filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 4px #fff) drop-shadow(0 0 8px #ffffffc9);
+}
+body.dark .nav .brand .nav-animated-logo{
+ filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 5px #fff) drop-shadow(0 0 10px #ffffffa6);
+}
+/* The logo's own GIF animation is retained; the CSS only breathes the white glow. */
+@keyframes mka-emblem-glow{
+ 0%,100%{transform:translate(-50%,-50%);filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 3px #ffffffe6) drop-shadow(0 0 7px #ffffff85)}
+ 50%{transform:translate(-50%,-50%);filter:drop-shadow(0 0 1.8px #fff) drop-shadow(0 0 5px #fff) drop-shadow(0 0 9px #ffffffbb)}
+}
+.rank-member.with-category-watermark{
+ overflow:hidden;
+ isolation:isolate;
+}
+.member-category-watermark{
+ position:absolute;
+ z-index:0;
+ right:-9px;
+ top:50%;
+ transform:translateY(-50%);
+ width:min(47%,226px);
+ height:auto;
+ max-width:none;
+ aspect-ratio:1;
+ object-fit:contain;
+ border-radius:50%;
+ opacity:.30;
+ pointer-events:none;
+ user-select:none;
+ mix-blend-mode:multiply;
+ -webkit-mask-image:linear-gradient(to right,transparent 0%,rgba(0,0,0,.12) 12%,rgba(0,0,0,.48) 38%,rgba(0,0,0,.85) 70%,#000 100%);
+ mask-image:linear-gradient(to right,transparent 0%,rgba(0,0,0,.12) 12%,rgba(0,0,0,.48) 38%,rgba(0,0,0,.85) 70%,#000 100%);
+}
+body.dark .member-category-watermark{opacity:.23;mix-blend-mode:normal}
+.rank-member .member-avatar,.rank-member .member-details{position:relative;z-index:1}
+@media(max-width:600px){
+ .member-category-watermark{width:min(48%,178px);right:-7px;opacity:.24}
+ body.dark .member-category-watermark{opacity:.18}
+}
