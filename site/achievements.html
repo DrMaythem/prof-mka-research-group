@@ -4,6 +4,125 @@
 <meta name="description" content="Achievements — Prof. MKA Research Group">
 <meta name="theme-color" content="#092341"><title>Achievements | Prof. MKA Research Group</title>
 <link rel="icon" href="assets/logo.webp"><link rel="stylesheet" href="style.css?v=6">
+<style id="achievement-medal-gradients-v11">
+/* Only this page's achievement cards receive the award-specific finishes. */
+body[data-page="achievements"] #awardList > .award {
+  --award-edge: #d4c9d7;
+  --award-tint: #fff7fa;
+  --award-tone: #eedeea;
+  --award-shine: #e0f2ee;
+  position: relative;
+  color: #102842;
+  background: linear-gradient(122deg, #fff 0%, #fff 27%, var(--award-tint) 50%, var(--award-tone) 78%, var(--award-shine) 100%);
+  border: 1px solid var(--award-edge);
+  border-radius: 15px;
+  box-shadow: 0 9px 25px rgba(0, 10, 30, .16), inset 0 1px 0 rgba(255,255,255,.9);
+}
+body[data-page="achievements"] #awardList > .award[data-award-finish="gold"] {
+  --award-edge: #d8af4c;
+  --award-tint: #fff6da;
+  --award-tone: #ffe18c;
+  --award-shine: #e8ba50;
+}
+body[data-page="achievements"] #awardList > .award[data-award-finish="silver"] {
+  --award-edge: #aebacc;
+  --award-tint: #f4f7fb;
+  --award-tone: #d9e1ec;
+  --award-shine: #b4c2d3;
+}
+body[data-page="achievements"] #awardList > .award[data-award-finish="bronze"] {
+  --award-edge: #bd8868;
+  --award-tint: #fff0e4;
+  --award-tone: #edc2a6;
+  --award-shine: #d6a080;
+}
+body[data-page="achievements"] #awardList > .award[data-award-finish="diamond"] {
+  --award-edge: #b1c4ef;
+  --award-tint: #effbff;
+  --award-tone: #d9edff;
+  --award-shine: #ddd5ff;
+}
+body[data-page="achievements"] #awardList > .award[data-award-finish="pearl"] {
+  --award-edge: #d8c6d7;
+  --award-tint: #fff8fb;
+  --award-tone: #f5e1eb;
+  --award-shine: #dff3ef;
+}
+body[data-page="achievements"] #awardList > .award h3 {
+  color: #122a42;
+  font-weight: 750;
+}
+body[data-page="achievements"] #awardList > .award p {
+  color: #33465a;
+}
+body[data-page="achievements"] #awardList > .award .meta {
+  color: #43556a;
+}
+body[data-page="achievements"] #awardList > .award .tag {
+  color: #2b4159;
+  background: rgba(255,255,255,.64);
+  border-color: rgba(44,65,87,.18);
+}
+body[data-page="achievements"] #awardList > .award img {
+  border: 1px solid rgba(255,255,255,.75);
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-page="achievements"] #awardList > .award {
+    transition: box-shadow .2s ease, transform .2s ease;
+  }
+  body[data-page="achievements"] #awardList > .award:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 13px 29px rgba(0,10,30,.22), inset 0 1px 0 rgba(255,255,255,.96);
+  }
+}
+</style>
+<script id="achievement-finish-auto-v11">
+(() => {
+  "use strict";
+  // Determine a finish from the actual award wording, not a fixed record list.
+  const identify = (value) => {
+    const text = String(value || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!text) return "";
+    for (const medal of ["gold", "silver", "bronze"]) {
+      const word = medal === "gold" ? "gold(?:en)?" : medal;
+      const medalFirst = new RegExp("\\b" + word + "\\s*(?:[-–—:]\\s*)?(?:medals?|medalists?|medallists?|awards?|prizes?|winners?|recognition|category)\\b");
+      const awardFirst = new RegExp("\\b(?:medals?|awards?|prizes?)\\s*[:–—-]?\\s*" + word + "\\b");
+      const standalone = new RegExp("(?:^|[–—:;|]\\s*)" + word + "(?:\\s*[–—:;|]|$)");
+      if (medalFirst.test(text) || awardFirst.test(text) || standalone.test(text)) return medal;
+    }
+    // A runner-up is not a champion. Check the explicit placement first.
+    if (/\b(?:1st|first)[\s-]+runner[\s-]*up\b|\brunner[\s-]*up\b(?!.*(?:2nd|second))/.test(text) && !/\b(?:2nd|second)[\s-]+runner[\s-]*up\b/.test(text)) return "silver";
+    if (/\b(?:2nd|second)[\s-]+runner[\s-]*up\b/.test(text)) return "bronze";
+    if (/\b(?:1st|first)[\s-]*(?:prize|place|position)\b|\b(?:prize|place|position)\s*[:#-]?\s*(?:1st|first|1)\b/.test(text)) return "gold";
+    if (/\b(?:2nd|second)[\s-]*(?:prize|place|position)\b|\b(?:prize|place|position)\s*[:#-]?\s*(?:2nd|second|2)\b/.test(text)) return "silver";
+    if (/\b(?:3rd|third)[\s-]*(?:prize|place|position)\b|\b(?:prize|place|position)\s*[:#-]?\s*(?:3rd|third|3)\b/.test(text)) return "bronze";
+    if (/\b(?:pearl)(?:\s+(?:award|prize|medal))?\b/.test(text)) return "pearl";
+    if (/\b(?:diamond|platinum)\s+(?:award|prize|medal)\b|\b(?:grand|overall)\s+(?:champion|prize)\b|\bchampion\b|\bspecial\s+(?:award|prize|recognition)\b|\bbest\s+(?:paper|poster|speaker|presenter|presentation|innovation|research|project|team|supervisor|student|award)\b|\b(?:inspiring speaker|outstanding|distinguished|excellence|honorary|laureate)\b|\b(?:judges?'?|people's)\s+choice\b/.test(text)) return "diamond";
+    return "";
+  };
+  function decorateAwards() {
+    document.querySelectorAll("#awardList > .award").forEach(card => {
+      const title = card.querySelector("h3")?.textContent;
+      const description = card.querySelector("p")?.textContent;
+      // Unmarked recognitions use pearl rather than suggesting an earned medal.
+      const finish = identify(title) || identify(description) || "pearl";
+      if (card.dataset.awardFinish !== finish) card.dataset.awardFinish = finish;
+    });
+  }
+  function start() {
+    decorateAwards();
+    // main.js can replace the whole main section after reading Excel. Watch
+    // child changes on the body so filtering, Show all, and workbook reloads
+    // all get the same award finishes automatically; attributes are ignored.
+    new MutationObserver(decorateAwards).observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
+  else start();
+})();
+</script>
 <script src="data/records.js?v=4" defer></script><script src="workbook.js?v=4" defer></script>
 <script src="main.js?v=6" defer></script></head>
 <body data-page="achievements">
