@@ -18,7 +18,8 @@ body[data-page="achievements"] #awardList > .award {
   border-radius: 15px;
   box-shadow: 0 9px 25px rgba(0, 10, 30, .16), inset 0 1px 0 rgba(255,255,255,.9);
 }
-body[data-page="achievements"] #awardList > .award[data-award-finish="gold"] {
+body[data-page="achievements"] #awardList > .award[data-award-finish="gold"],
+body[data-page="achievements"] #awardList > .award[data-award-finish="diamond"] {
   --award-edge: #d8af4c;
   --award-tint: #fff6da;
   --award-tone: #ffe18c;
@@ -35,12 +36,6 @@ body[data-page="achievements"] #awardList > .award[data-award-finish="bronze"] {
   --award-tint: #fff0e4;
   --award-tone: #edc2a6;
   --award-shine: #d6a080;
-}
-body[data-page="achievements"] #awardList > .award[data-award-finish="diamond"] {
-  --award-edge: #b1c4ef;
-  --award-tint: #effbff;
-  --award-tone: #d9edff;
-  --award-shine: #ddd5ff;
 }
 body[data-page="achievements"] #awardList > .award[data-award-finish="pearl"] {
   --award-edge: #d8c6d7;
@@ -96,7 +91,7 @@ body[data-page="achievements"] #awardList > .award img {
     if (/\b(?:1st|first)[\s-]*(?:prize|place|position)\b|\b(?:prize|place|position)\s*[:#-]?\s*(?:1st|first|1)\b/.test(text)) return "gold";
     if (/\b(?:2nd|second)[\s-]*(?:prize|place|position)\b|\b(?:prize|place|position)\s*[:#-]?\s*(?:2nd|second|2)\b/.test(text)) return "silver";
     if (/\b(?:3rd|third)[\s-]*(?:prize|place|position)\b|\b(?:prize|place|position)\s*[:#-]?\s*(?:3rd|third|3)\b/.test(text)) return "bronze";
-    if (/\b(?:pearl)(?:\s+(?:award|prize|medal))?\b/.test(text)) return "pearl";
+    if (/\bpearl\s+(?:award|prize|medal)\b/.test(text)) return "diamond";
     if (/\b(?:diamond|platinum)\s+(?:award|prize|medal)\b|\b(?:grand|overall)\s+(?:champion|prize)\b|\bchampion\b|\bspecial\s+(?:award|prize|recognition)\b|\bbest\s+(?:paper|poster|speaker|presenter|presentation|innovation|research|project|team|supervisor|student|award)\b|\b(?:inspiring speaker|outstanding|distinguished|excellence|honorary|laureate)\b|\b(?:judges?'?|people's)\s+choice\b/.test(text)) return "diamond";
     return "";
   };
