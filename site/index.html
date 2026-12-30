@@ -4,9 +4,46 @@
 <meta name="description" content="Home — Prof. MKA Research Group">
 <meta name="theme-color" content="#092341"><title>Home | Prof. MKA Research Group</title>
 <link rel="icon" href="assets/logo.webp"><link rel="stylesheet" href="style.css?v=6">
+<style>
+/* Home-only visual adjustment: preserve the vision panel and center the remaining motto. */
+.home-visual .home-animated-logo{
+  background:transparent;
+  filter:drop-shadow(0 0 2px rgba(255,255,255,.98)) drop-shadow(0 0 7px rgba(255,255,255,.9));
+  object-fit:contain;
+}
+.motto-single{
+  display:flex;justify-content:center;align-items:center;
+  width:100%;padding:12px 0 21px;
+}
+.motto-single img{
+  display:block;
+  width:min(100%,880px);height:auto;aspect-ratio:1600/533;object-fit:contain;
+  background:transparent;border:0;border-radius:0;
+  /* Key out only the original black background, then make the logo's glow follow its silhouette. */
+  filter:url("#motto-transparent-glow") drop-shadow(0 0 4px rgba(255,255,255,.96)) drop-shadow(0 0 9px rgba(255,255,255,.83));
+}
+body.dark .motto-single img{
+  filter:url("#motto-transparent-glow") drop-shadow(0 0 5px #fff) drop-shadow(0 0 12px rgba(255,255,255,.83));
+}
+@media(max-width:600px){
+ .motto-single{padding:5px 0 14px}
+ .motto-single img{width:100%}
+}
+</style>
 <script src="data/records.js?v=4" defer></script><script src="workbook.js?v=4" defer></script>
 <script src="main.js?v=6" defer></script></head>
 <body data-page="home">
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;pointer-events:none">
+  <defs>
+    <filter id="motto-transparent-glow" x="-15%" y="-35%" width="130%" height="170%" color-interpolation-filters="sRGB">
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 1 1 0 0" result="black-key"/>
+      <feComponentTransfer in="black-key" result="opacity-key">
+        <feFuncA type="linear" slope="10" intercept="-0.35"/>
+      </feComponentTransfer>
+      <feComposite in="SourceGraphic" in2="opacity-key" operator="in" result="transparent-art"/>
+    </filter>
+  </defs>
+</svg>
 <a class="skip" href="#main">Skip to content</a>
 <header class="header"><div class="nav shell">
 <a class="brand" href="index.html"><span class="nav-logo-frame"><img class="nav-animated-logo" src="assets/animated-logo.gif" alt="" width="120" height="120"></span><span>Prof. MKA<small>RESEARCH GROUP</small></span></a>
@@ -15,11 +52,11 @@
 </div></header>
 <main id="main"><section class="home-hero"><div class="shell home-grid">
 <div class="home-copy"><p class="eyebrow"><span></span> ACADEMIC RESEARCH &amp; PUBLICATION GROUP</p><h1>Shaping Future<br><span>Researchers.</span></h1><p>Prof. MKA Research Group is an academic research and publication group dedicated to developing capable researchers through research mentorship, scholarly publishing, innovation and collaboration.</p><div class="actions"><a class="button primary" href="research.html">Explore research <span>→</span></a><a class="button outline" href="members.html">Meet our members</a></div></div>
-<div class="home-visual"><img class="home-logo" src="assets/logo.webp" alt="Prof. MKA Research Group logo"><div class="vision-caption">OUR VISION<br><strong>Shaping Future Researchers</strong></div></div>
+<div class="home-visual"><img class="home-logo home-animated-logo" src="assets/animated-logo.gif" alt="Animated Prof. MKA Research Group logo"><div class="vision-caption">OUR VISION<br><strong>Shaping Future Researchers</strong></div></div>
 </div></section>
 <div class="shell metrics" aria-label="Research record summary"><div><strong id="pubCount">—</strong><span>Selected publications</span></div><div><strong id="projectCount">—</strong><span>Research projects</span></div><div><strong id="awardCount">—</strong><span>Recorded recognitions</span></div><div><strong id="memberCount">—</strong><span>Ranked members</span></div><p class="metrics-note">Selected records of the research leader and published group entries.</p></div>
 <section class="section shell"><div class="heading"><p class="kicker">Vision &amp; philosophy</p><h2>We publish and never perish.</h2><p>Research with purpose. Publish with integrity. Grow through collaboration.</p></div>
-<div class="motto-grid"><img src="assets/Shaping Future Researchers.webp" alt="Shaping Future Researchers — Prof. MKA Research Group vision artwork"><img src="assets/We Publish Never Perish.webp" alt="We Publish, Never Perish! — Prof. MKA Research Group motto artwork"></div>
+<div class="motto-single"><img src="assets/We Publish Never Perish.webp" alt="We Publish, Never Perish! — Prof. MKA Research Group motto artwork" width="1600" height="533"></div>
 <div class="home-paths"><a href="publications.html"><h3>Publications</h3><p>Browse papers and research contributions.</p><span>View publications →</span></a><a href="members.html"><h3>Researcher ranks</h3><p>Discover the group’s rank and recognition categories.</p><span>Meet our members →</span></a><a href="collaborations.html"><h3>Global collaborations</h3><p>Explore external research affiliations and countries.</p><span>Explore the map →</span></a></div></section></main>
 <footer><div class="shell footer-inner"><div class="brand"><img src="assets/logo.webp" alt=""><span>Prof. MKA Research Group<small>ACADEMIC RESEARCH &amp; PUBLICATION</small></span></div><p>© <span id="currentYear"></span> Prof. MKA Research Group</p><a href="index.html">Home ↑</a></div></footer>
 <noscript><p class="error">Please enable JavaScript to display the research records.</p></noscript>
