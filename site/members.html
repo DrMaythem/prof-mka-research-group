@@ -4,6 +4,34 @@
 <meta name="description" content="Members — Prof. MKA Research Group">
 <meta name="theme-color" content="#092341"><title>Members | Prof. MKA Research Group</title>
 <link rel="icon" href="assets/logo.webp"><link rel="stylesheet" href="style.css?v=6">
+<style id="members-width-v10">
+/* Keep member cards equal-width regardless of the number of members in a rank. */
+.members-page .rank-member-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 14px;
+  min-width: 0;
+}
+.members-page .rank-member-list > .rank-member {
+  box-sizing: border-box;
+  flex: 0 1 430px;
+  width: 430px;
+  max-width: min(100%, 430px);
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .members-page .rank-member-list > .rank-member {
+    flex: 0 1 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+  .members-page .pending-member-list {
+    padding-inline: 15px;
+  }
+}
+</style>
 <script src="data/records.js?v=4" defer></script><script src="workbook.js?v=4" defer></script>
 <script src="main.js?v=6" defer></script></head>
 <body data-page="members">
