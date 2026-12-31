@@ -152,6 +152,11 @@ def read_modules(source_root):
                 lab["url"]="labs/"+slug+"/"+quote(f.name,safe="")
                 lab["description"]=lab["description"] or f"Explore {lab['name']} in this interactive virtual lab for {title}."
                 labs.append(lab)
+        # Optional module-specific display order preserves existing public filenames.
+        order=config.get("lab_order",[])
+        if isinstance(order,list):
+            positions={name:i for i,name in enumerate(order) if isinstance(name,str)}
+            labs.sort(key=lambda lab:(positions.get(lab["filename"],len(positions)),natural_key(lab["filename"])))
         materials=[]
         for f in sorted(folder.rglob("*"),key=lambda p:natural_key(p.relative_to(folder).as_posix())):
             if not f.is_file() or f.is_symlink(): continue
