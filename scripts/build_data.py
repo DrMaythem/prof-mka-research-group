@@ -590,13 +590,14 @@ body:not(.dark){--accent:#006b88}
 def apply_discoverability(site):
     """Keep the public teaching section discoverable, shareable and navigable."""
     from html import escape, unescape
+    from urllib.parse import unquote
     from xml.etree import ElementTree as ET
     from PIL import Image
 
     site = Path(site)
     sitemap = ET.parse(site / "sitemap.xml")
     namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
-    pages = [node.text.removeprefix(SITE_URL) or "index.html"
+    pages = [unquote(node.text.removeprefix(SITE_URL)) or "index.html"
              for node in sitemap.findall("s:url/s:loc", namespace)]
     related = {
         "index.html": [
@@ -611,15 +612,6 @@ def apply_discoverability(site):
             ("concurrent-programming.html", "Interactive concurrent programming virtual labs"),
         ],
     }
-    labs = [
-        ("01-multithreading.html", "Multithreading"),
-        ("02-thread-join.html", "Thread Join"),
-        ("03-synchronization-race-condition-deadlock.html", "Synchronization and Deadlock"),
-        ("04-wait-notify.html", "Wait and Notify"),
-        ("05-read-write-locks.html", "Read-Write Locks"),
-        ("06-semaphore.html", "Semaphore"),
-    ]
-    academic_pages = {"academic-excellence.html", "concurrent-programming.html"}
     cache = {}
     for name in pages:
         path = site / name
@@ -652,34 +644,16 @@ def apply_discoverability(site):
                 nav = match.group(0)
                 links = "".join(
                     f'<li><a href="{escape(href)}">{escape(label)}</a></li>'
-                    for href, label in related[name] if f'href="{href}"' not in nav
+                    for href, label in related[name] if (href in pages or href == "sitemap.xml") and f'href="{href}"' not in nav
                 )
                 return nav.replace("</ul>", links + "</ul>", 1)
             content = re.sub(r'<nav\b[^>]*aria-label="Related research pages"[^>]*>.*?</nav>',
                              update_related, content, count=1, flags=re.S)
-        if name in academic_pages:
+        if 'data-page="academic-excellence"' in content:
             content = content.replace('<main class="ae-main">', '<main class="ae-main" id="main">', 1)
             if 'class="skip" href="#main"' not in content:
                 content = re.sub(r'(<body\b[^>]*>)', r'\1<a class="skip" href="#main">Skip to content</a>',
                                  content, count=1)
-        if name.startswith("labs/ccp/"):
-            index = next((i for i, (filename, _) in enumerate(labs) if filename == path.name), None)
-            if index is not None and 'class="mka-lab-sequence"' not in content:
-                previous = labs[index - 1] if index else None
-                following = labs[index + 1] if index < len(labs)-1 else None
-                sequence = '<span class="mka-lab-sequence">'
-                if previous:
-                    sequence += f'<a href="{previous[0]}">Previous: {escape(previous[1])}</a>'
-                if previous and following:
-                    sequence += '<span aria-hidden="true"> · </span>'
-                if following:
-                    sequence += f'<a href="{following[0]}">Next: {escape(following[1])}</a>'
-                sequence += '</span>'
-                content = re.sub(r'(<nav class="mka-lab-breadcrumb"[^>]*>.*?)</nav>',
-                                 lambda m: m.group(1) + sequence + '</nav>',
-                                 content, count=1, flags=re.S)
-                content = content.replace("</head>",
-                    '<style>.mka-lab-breadcrumb .mka-lab-sequence{margin-inline-start:auto;opacity:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}@media(max-width:650px){.mka-lab-breadcrumb .mka-lab-sequence{margin-inline-start:0;width:100%}}</style>\n</head>', 1)
         path.write_text(content, encoding="utf-8")
     print(f"Discoverability improved: {len(pages)} canonical pages, contextual and sequential links, social metadata and icons.")
 
