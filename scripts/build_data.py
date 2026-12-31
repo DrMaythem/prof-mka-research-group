@@ -1,6 +1,7 @@
 """Generate an offline snapshot from the single public research workbook."""
 import argparse
 import json
+import os
 import re
 import shutil
 import unicodedata
@@ -99,28 +100,28 @@ ACADEMIC_PROFILES = (
     ("IEEE Profile", "IEEE Xplore author profile", "https://ieeexplore.ieee.org/author/38237005500"),
 )
 PAGE_SEO = {
- "index": ("Prof. MKA Research Group | AI & Computing Research in Malaysia",
+ "index": ("Prof. MKA Research Group | AI & Computing in Malaysia",
   "Meet Prof. MKA Research Group, led by Dr. Maythem Kamal Abbas Al-Adilee at APU, Malaysia. Explore AI research, publications, awards and collaborations.",
   "Home", "WebPage"),
  "leader": ("Maythem Kamal Abbas Al-Adilee | Prof. MKA Research Group",
   "Academic profile of Dr. Maythem K. Abbas Al-Adilee: APU Assistant Professor, artificial intelligence, machine learning, IoT, research and supervision.",
   "Research leader", "ProfilePage"),
- "research": ("AI, Machine Learning & IoT Research | Prof. MKA Research Group",
+ "research": ("AI, Machine Learning & IoT | Prof. MKA Research Group",
   "Explore artificial intelligence, machine learning, IoT, data analytics, intelligent control, cybersecurity and interdisciplinary APU-related research projects.",
   "Research", "CollectionPage"),
- "publications": ("Research Publications | Maythem K. Abbas & Prof. MKA Research Group",
+ "publications": ("Publications | Maythem K. Abbas | Prof. MKA Research Group",
   "Browse publications by Dr. Maythem K. Abbas Al-Adilee and Prof. MKA Research Group, including AI, machine learning, IoT and intelligent systems research.",
   "Publications", "CollectionPage"),
- "achievements": ("Research Awards & Innovation Achievements | Prof. MKA Research Group",
+ "achievements": ("Research Awards & Innovation | Prof. MKA Research Group",
   "Discover research awards, gold, silver and bronze medals, best project awards and innovation recognitions from Prof. MKA Research Group.",
   "Achievements", "CollectionPage"),
- "members": ("Researchers, Members & Academic Mentorship | Prof. MKA Research Group",
+ "members": ("Researchers & Member Ranks | Prof. MKA Research Group",
   "Meet the researchers, student innovators and ranked members of Prof. MKA Research Group, supporting academic research and publication in Malaysia.",
   "Members", "CollectionPage"),
- "collaborations": ("International Research Collaborations | Prof. MKA Research Group",
+ "collaborations": ("Global Research Collaborations | Prof. MKA Research Group",
   "Discover Prof. MKA Research Group's international academic collaborators, institutions and research networks across countries.",
   "Collaborations", "CollectionPage"),
- "contact": ("Contact Prof. MKA Research Group | Research Collaboration & APU",
+ "contact": ("Contact Prof. MKA Research Group | APU Research",
   "Connect with Dr. Maythem Kamal Abbas Al-Adilee and Prof. MKA Research Group for AI research, innovation, academic collaboration and postgraduate research.",
   "Contact", "ContactPage"),
 }
@@ -266,33 +267,77 @@ def country_name(v):return fmt(v).split(",")[-1].strip()
 def collaborator_html(x):
     name=x["Collaborator"];inst=x["Institution"];country=country_name(x.get("Country")) or "Country not specified"
     return '<article class="collaborator-card"><div class="collaborator-card-head"><span class="collaborator-avatar" aria-hidden="true">'+E(initials(name))+'</span><div class="collaborator-identity"><h3>'+E(name)+'</h3><p class="collaborator-institution">'+E(inst)+'</p></div></div><div class="collaborator-info"><span class="collaborator-country">'+E(country)+'</span></div>'+ (f'<p class="collaborator-description">{E(x["Description"])}</p>' if x.get("Description") else "")+link_html("Reference ↗",x.get("Link"),"collaborator-link")+'</article>'
-def optimize_animated_logo(site, size=720, filename="animated-logo-seo.webp"):
+def optimize_animated_logo(site, size=384, filename="animated-logo-seo.webp"):
     """Keep the uploaded GIF untouched; create a much smaller animated derivative."""
     original=site/"assets"/"animated-logo.gif"
     target=site/"assets"/filename
     if not original.is_file():return False
-    if target.is_file() and target.stat().st_mtime>=original.stat().st_mtime and target.stat().st_size<original.stat().st_size:return True
+    # Reject the larger legacy versions even if they are newer than the GIF.
+    budget=950_000 if size>=384 else 350_000
+    if target.is_file() and target.stat().st_mtime>=original.stat().st_mtime and target.stat().st_size<budget:return True
     temp=target.with_name(target.stem+".tmp.webp")
     try:
         try:
             from PIL import Image, ImageSequence
             with Image.open(original) as source:
                 frames=[];durations=[]
-                for frame in ImageSequence.Iterator(source):
+                for i,frame in enumerate(ImageSequence.Iterator(source)):
+                    delay=max(10,frame.info.get("duration",50))
+                    # Retain the whole loop's duration, sampling alternate frames.
+                    if i%2 and durations:
+                        durations[-1]+=delay
+                        continue
                     rgba=frame.convert("RGBA");rgba.thumbnail((size,size),Image.Resampling.LANCZOS)
-                    frames.append(rgba);durations.append(max(10,frame.info.get("duration",50)))
+                    frames.append(rgba);durations.append(delay)
                 if len(frames)<2:return False
-                frames[0].save(temp,format="WEBP",save_all=True,append_images=frames[1:],duration=durations,loop=source.info.get("loop",0),quality=80,method=4)
+                frames[0].save(temp,format="WEBP",save_all=True,append_images=frames[1:],duration=durations,loop=source.info.get("loop",0),quality=68,method=4)
         except ImportError:
             ffmpeg=shutil.which("ffmpeg")
             if not ffmpeg:return False
-            subprocess.run([ffmpeg,"-v","error","-y","-i",str(original),"-vf",f"scale={size}:-1:flags=lanczos","-c:v","libwebp_anim","-quality","80","-compression_level","4","-loop","0",str(temp)],check=True,timeout=180)
+            subprocess.run([ffmpeg,"-v","error","-y","-i",str(original),"-vf",f"fps=10,scale={size}:-1:flags=lanczos","-c:v","libwebp_anim","-quality","68","-compression_level","4","-loop","0",str(temp)],check=True,timeout=180)
         if temp.is_file() and 0<temp.stat().st_size<original.stat().st_size:
             temp.replace(target);print("Optimized animation:",original.stat().st_size,"->",target.stat().st_size,"bytes");return True
     except Exception as ex:print("Optional logo optimization skipped:",str(ex))
     finally:
         if temp.exists():temp.unlink()
     return False
+
+def optimize_static_assets(site):
+    """Create appropriately sized derivatives; preserve all uploaded artwork."""
+    from PIL import Image
+    assets=site/"assets"
+    with Image.open(assets/"logo.webp") as img:
+        for size,name in [(48,"favicon-48.png"),(180,"apple-touch-icon.png"),(96,"logo-footer.webp")]:
+            out=img.convert("RGBA")
+            out.thumbnail((size,size),Image.Resampling.LANCZOS)
+            if name.endswith(".webp"):out.save(assets/name,quality=88,method=4)
+            else:out.save(assets/name,optimize=True)
+    with Image.open(assets/"We Publish Never Perish.webp") as img:
+        out=img.convert("RGB");out.thumbnail((850,850),Image.Resampling.LANCZOS)
+        out.save(assets/"motto-850.webp",quality=85,method=4)
+    print("Favicon, footer logo and responsive motto generated.")
+
+def minify_deploy_scripts(site):
+    """Use the pinned JS parser/minifier on CI, retaining originals if unavailable."""
+    terser=shutil.which("terser")
+    npx=shutil.which("npx")
+    if not terser and (not npx or os.environ.get("GITHUB_ACTIONS")!="true"):return
+    command=[terser] if terser else [npx,"--yes","--package=terser@5.31.6","--","terser"]
+    for name in ("main.js","workbook.js","collaboration-map.js","data/countries-110m.js","data/records.js"):
+        path=site/name
+        if not path.is_file():continue
+        tmp=path.with_suffix(".tmp.js")
+        try:
+            subprocess.run(command+[str(path),"--format","comments=false","--output",str(tmp)],check=True,timeout=90)
+            subprocess.run(["node","--check",str(tmp)],check=True,timeout=20)
+            if 0<tmp.stat().st_size<path.stat().st_size:
+                print("Minified",name,path.stat().st_size,"->",tmp.stat().st_size)
+                tmp.replace(path)
+        except (OSError,subprocess.SubprocessError) as ex:
+            print("Optional JS minification skipped:",ex)
+            break
+        finally:
+            if tmp.exists():tmp.unlink()
 
 def add_section_body(s,id_,body):
     s=set_inner(s,id_,body)
@@ -401,8 +446,9 @@ def render_static(page,s,d,animated,nav_animation):
     s=re.sub(r'<!-- seo-related -->.*?<!-- /seo-related -->','',s,flags=re.S)
     s=s.replace("</main>",'<!-- seo-related -->'+seo_related(page)+'<!-- /seo-related --></main>',1)
     return s
-def apply_seo(d):
-    site=ROOT/"site";animated=optimize_animated_logo(site);nav_animation=optimize_animated_logo(site,240,"animated-logo-nav.webp")
+def apply_seo(d,deploy=False):
+    site=ROOT/"site";animated=optimize_animated_logo(site);nav_animation=optimize_animated_logo(site,180,"animated-logo-nav.webp")
+    optimize_static_assets(site)
     for page,(title,desc,label,kind) in PAGE_SEO.items():
         path=site/(page+".html");s=path.read_text(encoding="utf-8")
         s=re.sub(r'<!-- mka-seo-head -->.*?<!-- /mka-seo-head -->\s*','',s,flags=re.S)
@@ -413,6 +459,7 @@ def apply_seo(d):
               '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">',
               f'<meta property="og:type" content="{"profile" if page=="leader" else "website"}">',
               f'<meta property="og:site_name" content="{E(GROUP_NAME)}">',
+              '<meta property="og:locale" content="en_MY">',
               f'<meta property="og:title" content="{E(title)}">',f'<meta property="og:description" content="{E(desc)}">',
               f'<meta property="og:url" content="{E(url)}">',f'<meta property="og:image" content="{E(image)}">',
               f'<meta property="og:image:alt" content="{E("Dr. Maythem Kamal Abbas Al-Adilee" if page=="leader" else GROUP_NAME+" logo")}">',
@@ -422,6 +469,14 @@ def apply_seo(d):
         if page=="index":head.append(f'<meta name="google-site-verification" content="{E(GOOGLE_VERIFICATION)}">')
         s=s.replace("</head>","\n<!-- mka-seo-head -->\n"+"\n".join(head)+"\n<!-- /mka-seo-head -->\n</head>",1)
         s=render_static(page,s,d,animated,nav_animation)
+        # Preserve the visual sizes while specifying intrinsic image proportions.
+        s=re.sub(r'<link rel="icon" href="assets/(?:logo\.webp|favicon-48\.png)(?:\?[^"]*)?">','<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48.png">',s)
+        if 'rel="apple-touch-icon"' not in s:
+            s=s.replace("</head>",'<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">\n</head>',1)
+        s=s.replace('<img src="assets/logo.webp" alt="">','<img src="assets/logo-footer.webp" alt="" width="96" height="96">')
+        s=s.replace('src="assets/We Publish Never Perish.webp"','src="assets/motto-850.webp" loading="lazy" decoding="async"').replace('width="1600" height="533"','width="850" height="283"')
+        s=re.sub(r'(<img\b[^>]*\bclass="[^"]*home-animated-logo[^"]*"[^>]*)(>)',lambda m:m.group(0) if 'width=' in m.group(1) else m.group(1)+' width="384" height="384" fetchpriority="high"'+m.group(2),s)
+        if deploy:s=s.replace('href="index.html"','href="./"')
         s=re.sub(r'(<(?:script|link)\b[^>]*(?:src|href)="(?:style\.css|main\.js|workbook\.js|data/records\.js))\?[^"]*(")',r'\1?v=seo-20261231\2',s)
         # Google verification is from this specific URL-prefix property's owner.
         path.write_text(s,encoding="utf-8")
@@ -440,6 +495,7 @@ def apply_seo(d):
     js=js.replace("photo.alt=m.Name;photo.loading='lazy';","photo.alt=m.Name+' — Prof. MKA Research Group member';photo.loading='lazy';photo.decoding='async';")
     js=js.replace("x.loading='lazy';parent.append(x)","x.loading='lazy';x.decoding='async';parent.append(x)")
     js=js.replace("const fallbackSources=['assets/animated-logo.png','assets/logo.webp'];","const fallbackSources=['assets/animated-logo.gif','assets/animated-logo.png','assets/logo.webp'].filter(path=>!logo.src.endsWith('/'+path));")
+    js=js.replace("bar=e('aside','excel-notice')","bar=e('div','excel-notice')")
     if "bar.setAttribute('data-nosnippet','')" not in js:js=js.replace("bar.setAttribute('role','status');","bar.setAttribute('role','status');bar.setAttribute('data-nosnippet','');")
     js=js.replace("bar.hidden=mode==='live'&&document.body.dataset.page!=='members';","bar.hidden=(mode==='live'||mode==='published')&&document.body.dataset.page!=='members';")
     if "mode==='live'||mode==='loaded'||mode==='published'" not in js:js=js.replace("mode==='live'||mode==='loaded'","mode==='live'||mode==='loaded'||mode==='published'")
@@ -468,15 +524,32 @@ def apply_seo(d):
 .leader-body h2#leaderName{font-size:28px;line-height:1.25;margin:0 0 8px}
 .project h3{margin:3px 0;font-size:16px;line-height:1.42}
 .seo-section-heading{margin-top:18px;margin-bottom:12px}
+/* Improve small-text contrast without changing the theme or the logo art. */
+body:not(.dark){--accent:#006b88}
+.nav .brand .nav-animated-logo{animation:none;will-change:auto}
+.home-visual{display:flex;align-items:center;justify-content:center;min-height:250px;padding:10px 22px}
+.home-visual .home-animated-logo{width:min(100%,230px);height:auto;aspect-ratio:1;padding:0}
+.footer-inner .brand img{width:40px;height:40px;margin-inline:9.5px}
+@media(max-width:950px){.home-visual{min-height:210px}.home-visual .home-animated-logo{width:min(100%,190px)}}
+@media(max-width:600px){.home-visual{min-height:190px}.home-visual .home-animated-logo{width:min(100%,170px)}}
 /* /mka-seo-css */\n'''
     css.write_text(c,encoding="utf-8")
+    if deploy:minify_deploy_scripts(site)
     # Cache keys depend on the exact built files, including each new workbook.
-    files=["style.css","main.js","workbook.js","data/records.js","assets/animated-logo-seo.webp","assets/animated-logo-nav.webp"]
+    files=["style.css","main.js","workbook.js","collaboration-map.js","data/countries-110m.js","data/records.js","assets/animated-logo-seo.webp","assets/animated-logo-nav.webp","assets/favicon-48.png","assets/apple-touch-icon.png","assets/logo-footer.webp","assets/motto-850.webp"]
     cache={name:hashlib.sha256((site/name).read_bytes()).hexdigest()[:12] for name in files if (site/name).is_file()}
     for page in PAGE_SEO:
         path=site/(page+".html");content=path.read_text(encoding="utf-8")
         for name,version in cache.items():
             content=re.sub(r'((?:src|href)="'+re.escape(name)+r')(?:\?[^"]*)?(")',lambda m:m.group(1)+"?v="+version+m.group(2),content)
+        if deploy:
+            # Inline the modest shared CSS at its original cascade position:
+            # no extra render-blocking network request or flash of unstyled content.
+            style='<style id="mka-shared-css">'+c+'</style>'
+            if 'id="mka-shared-css"' in content:
+                content=re.sub(r'<style id="mka-shared-css">.*?</style>',lambda m:style,content,count=1,flags=re.S)
+            else:
+                content=re.sub(r'<link\b(?=[^>]*\brel="stylesheet")(?=[^>]*\bhref="style\.css(?:\?[^"]*)?")[^>]*>',lambda m:style,content,count=1,flags=re.I)
         path.write_text(content,encoding="utf-8")
     sitemap='<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + ''.join(f"  <url><loc>{E(canonical(p))}</loc></url>\n" for p in PAGE_SEO)+'</urlset>\n'
     (site/"sitemap.xml").write_text(sitemap,encoding="utf-8")
@@ -493,10 +566,10 @@ def main():
     result=transform({sheet:[list(r) for r in book[sheet].values] for sheet in book.sheetnames});book.close()
     enrich_academic_profile(result["Profile"])
     TARGET.parent.mkdir(parents=True,exist_ok=True)
-    payload=json.dumps(result,ensure_ascii=False,indent=2).replace("\u2028","\\u2028").replace("\u2029","\\u2029")
+    payload=json.dumps(result,ensure_ascii=False,**({"separators":(",",":")} if args.deploy else {"indent":2})).replace("\u2028","\\u2028").replace("\u2029","\\u2029")
     TARGET.write_text("window.MKA_DATA = "+payload+";\n",encoding="utf-8")
     if args.deploy:
         shutil.copyfile(SOURCE,TARGET.parent/"Research_Group.xlsx")
-    apply_seo(result)
+    apply_seo(result,args.deploy)
     print("Generated:",{k:len(v) for k,v in result.items()})
 if __name__=="__main__":main()
