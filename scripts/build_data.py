@@ -88,6 +88,16 @@ import subprocess
 SITE_URL = "https://drmaythem.github.io/prof-mka-research-group/"
 GOOGLE_VERIFICATION = "tSZBSVHb9WwxdAt0XkVOGc3eCb62yVtlh326M2GL5WY"
 GROUP_NAME = "Prof. MKA Research Group"
+# Official academic identity URLs supplied by the research leader. Workbook
+# Profile values may override these defaults when the records are maintained.
+ACADEMIC_PROFILES = (
+    ("APU Staff Profile", "APU academic staff profile", "https://apspace.apu.edu.my/staffs/maythem.abbas"),
+    ("Google Scholar", "Google Scholar", "https://scholar.google.com/citations?user=Z7IGZM8AAAAJ&hl=en"),
+    ("ResearchGate", "ResearchGate", "https://www.researchgate.net/profile/Maythem-Abbas"),
+    ("ORCID", "ORCID", "https://orcid.org/0000-0002-0095-3771"),
+    ("Professional Profile", "LinkedIn", "https://www.linkedin.com/in/ts-dr-maythem-kamal-abbas-25850446/"),
+    ("IEEE Profile", "IEEE Xplore author profile", "https://ieeexplore.ieee.org/author/38237005500"),
+)
 PAGE_SEO = {
  "index": ("Prof. MKA Research Group | AI & Computing Research in Malaysia",
   "Meet Prof. MKA Research Group, led by Dr. Maythem Kamal Abbas Al-Adilee at APU, Malaysia. Explore AI research, publications, awards and collaborations.",
@@ -121,6 +131,18 @@ def valid_url(v):
     try:parsed=urlsplit(v)
     except ValueError:return ""
     return v if parsed.scheme in ("https","http") and parsed.netloc else ""
+def academic_profile_urls(profile):
+    # The public ORCID record is a stable identity URL, unlike the signed-in
+    # /my-orcid account-management screen.
+    for key,label,default in ACADEMIC_PROFILES:
+        url=valid_url(profile.get(key)) or default
+        if key=="ORCID":
+            match=re.search(r"(?<![0-9])([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X])(?![0-9])",url,re.I)
+            if match:url="https://orcid.org/"+match.group(1).upper()
+        yield key,label,url
+def enrich_academic_profile(profile):
+    for key,label,url in academic_profile_urls(profile):
+        profile[key]=url
 def safe_image(v):
     v=fmt(v).replace("\\","/").removeprefix("./").removeprefix("site/")
     if not v.startswith("assets/") or not re.search(r"\.(webp|png|jpe?g|gif|avif)$",v,re.I): return ""
@@ -151,8 +173,9 @@ def person_schema(profile):
       "url":SITE_URL+"leader.html","jobTitle":fmt(profile.get("Position")),"description":fmt(profile.get("Biography")),
       "affiliation":{"@type":"CollegeOrUniversity","name":"Asia Pacific University of Technology and Innovation (APU)","url":"https://www.apu.edu.my/"}}
     if safe_image(profile.get("Portrait")):person["image"]=SITE_URL+safe_image(profile["Portrait"])
-    profiles=[valid_url(profile.get(k)) for k in ("Professional Profile","Google Scholar","ORCID")];profiles=[i for i in profiles if i]
-    if profiles:person["sameAs"]=profiles
+    person["sameAs"]=list(dict.fromkeys(url for _,_,url in academic_profile_urls(profile)))
+    orcid=next((url for key,_,url in academic_profile_urls(profile) if key=="ORCID"),"")
+    if orcid:person["identifier"]={"@type":"PropertyValue","propertyID":"ORCID","value":orcid.removeprefix("https://orcid.org/"),"url":orcid}
     return person
 def group_schema(d):
     return {"@type":"Organization","@id":SITE_URL+"#research-group","name":GROUP_NAME,
@@ -192,7 +215,7 @@ def add_hidden(src,id_):
     return re.sub(r'(<[^>]*\bid="'+re.escape(id_)+r'"[^>]*)(>)',lambda m:m.group(0) if re.search(r"\bhidden\b",m.group(1)) else m.group(1)+" hidden"+m.group(2),src,count=1)
 def list_html(rows,fn):return "".join(fn(x) for x in rows) if rows else '<p class="empty">No recorded entries.</p>'
 def profile_links(p):
-    links=[link_html(label,p.get(key),"doi") for key,label in (("Professional Profile","LinkedIn academic profile"),("Google Scholar","Google Scholar publications"),("ORCID","ORCID research profile"))]
+    links=[link_html(label+" ↗",url,"doi") for _,label,url in academic_profile_urls(p)]
     email=fmt(p.get("Academic Email"))
     if re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+",email):links.append(f'<a href="mailto:{E(email)}">Academic email</a>')
     return "".join(links)
@@ -421,6 +444,13 @@ def apply_seo(d):
     js=js.replace("bar.hidden=mode==='live'&&document.body.dataset.page!=='members';","bar.hidden=(mode==='live'||mode==='published')&&document.body.dataset.page!=='members';")
     if "mode==='live'||mode==='loaded'||mode==='published'" not in js:js=js.replace("mode==='live'||mode==='loaded'","mode==='live'||mode==='loaded'||mode==='published'")
     js=js.replace("const message=mode==='live'?", "const message=mode==='published'?'Latest published Research_Group.xlsx snapshot — regenerated on each GitHub deployment.':mode==='live'?")
+    # Keep all profile links in JavaScript-rendered pages, including local
+    # preview and manually imported workbooks that predate the new fields.
+    old_links=" addLink($(id),'LinkedIn profile ↗',profile['Professional Profile']);addLink($(id),'Google Scholar ↗',profile['Google Scholar']);addLink($(id),'ORCID ↗',profile.ORCID);"
+    profile_config=json.dumps(ACADEMIC_PROFILES,ensure_ascii=False,separators=(",",":"))
+    new_links=" for(const [key,label,url] of "+profile_config+")addLink($(id),label+' ↗',profile[key]||window.MKA_DATA?.Profile?.[key]||url);"
+    if old_links in js:js=js.replace(old_links,new_links,1)
+    else:js=re.sub(r" for\(const \[key,label,url\] of \[.*?\]\)addLink\(\$\(id\),label\+' ↗',profile\[key\]\|\|window\.MKA_DATA\?\.Profile\?\.\[key\]\|\|url\);",lambda m:new_links,js,count=1)
     js_path.write_text(js,encoding="utf-8")
     wb=site/"workbook.js";w=wb.read_text(encoding="utf-8")
     if "mode:'published'" not in w:
@@ -461,6 +491,7 @@ def main():
     ap=argparse.ArgumentParser();ap.add_argument('--deploy',action='store_true');args=ap.parse_args()
     book=load_workbook(SOURCE,read_only=True,data_only=True)
     result=transform({sheet:[list(r) for r in book[sheet].values] for sheet in book.sheetnames});book.close()
+    enrich_academic_profile(result["Profile"])
     TARGET.parent.mkdir(parents=True,exist_ok=True)
     payload=json.dumps(result,ensure_ascii=False,indent=2).replace("\u2028","\\u2028").replace("\u2029","\\u2029")
     TARGET.write_text("window.MKA_DATA = "+payload+";\n",encoding="utf-8")
