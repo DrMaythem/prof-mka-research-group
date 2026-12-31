@@ -660,6 +660,30 @@ def apply_discoverability(site):
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--deploy',action='store_true');args=ap.parse_args()
+    # Keep editable site/Labs and generated site/labs separate on every OS.
+    # The Pages workflow runs the same builder inside its isolated staging root.
+    if ROOT.name != ".pages-build" and (ROOT / "site" / "Labs").is_dir():
+        import subprocess
+        import sys
+        stage = ROOT / ".pages-build"
+        if stage.exists():
+            shutil.rmtree(stage)
+        stage.mkdir()
+        shutil.copytree(ROOT / "scripts", stage / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "data", stage / "data")
+        shutil.copytree(
+            ROOT / "site", stage / "site",
+            ignore=lambda directory, names: set(names) & {"Labs", "labs"}
+            if Path(directory) == ROOT / "site" else set(),
+        )
+        shutil.copytree(ROOT / "site" / "Labs", stage / "Labs")
+        subprocess.run(
+            [sys.executable, str(stage / "scripts" / "build_data.py")]
+            + (["--deploy"] if args.deploy else []),
+            check=True,
+        )
+        print("Website built in", stage / "site")
+        return
     book=load_workbook(SOURCE,read_only=True,data_only=True)
     result=transform({sheet:[list(r) for r in book[sheet].values] for sheet in book.sheetnames});book.close()
     enrich_academic_profile(result["Profile"])
