@@ -1,4 +1,13 @@
 {
   "title": "Concurrent Programming (CCP)",
-  "description": "Understand multithreading, thread coordination, synchronization and resource management through interactive Java virtual labs."
+  "description": "Understand multithreading, thread coordination, synchronization and resource management through interactive Java virtual labs.",
+  "lab_order": [
+    "01-multithreading.html",
+    "02-thread-join.html",
+    "03-java-thread-states.html",
+    "03-synchronization-race-condition-deadlock.html",
+    "05-read-write-locks.html",
+    "04-wait-notify.html",
+    "06-semaphore.html"
+  ]
 }
