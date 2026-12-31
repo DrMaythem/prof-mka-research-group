@@ -38,10 +38,10 @@ jobs:
           shutil.copytree("scripts", stage / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
           shutil.copytree("data", stage / "data")
           shutil.copytree("site", stage / "site", ignore=lambda directory, names: set(names) & {"Labs", "labs"} if Path(directory) == Path("site") else set())
-          # Accept legacy paths during migration; site/Labs takes priority.
-          for source in (Path("Labs"), Path("site/Labs")):
-              if source.is_dir():
-                  shutil.copytree(source, stage / "Labs", dirs_exist_ok=True)
+          # Only site/Labs is the editable source; generated URLs stay lowercase.
+          source = Path("site/Labs")
+          if source.is_dir():
+              shutil.copytree(source, stage / "Labs")
           PY
       - run: python .pages-build/scripts/build_data.py --deploy
 
