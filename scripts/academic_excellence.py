@@ -307,6 +307,119 @@ def materials_html(module):
     if not blocks: return ""
     return '<section class="ae-section shell" aria-labelledby="useful-materials"><h2 id="useful-materials">Useful materials</h2><div class="ae-materials">'+''.join(blocks)+'</div></section>'
 
+# Every page uses the same origin-scoped theme choice. The adapter preserves
+# each lab's native light/dark CSS and existing theme button implementation.
+SHARED_THEME_JS = r"""(function(mode){
+  "use strict";
+  const KEY="mka-theme", root=document.documentElement, body=document.body;
+  let memory="light";
+  function valid(v){return v==="dark"||v==="light"}
+  function save(v){
+    if(!valid(v))return;
+    memory=v;
+    try{localStorage.setItem(KEY,v)}catch(e){}
+    try{sessionStorage.setItem(KEY,v)}catch(e){}
+  }
+  function read(){
+    try{
+      const v=localStorage.getItem(KEY);
+      if(valid(v))return v;
+      // Migrate an older explicitly selected lab theme only if no site choice exists.
+      const legacy=localStorage.getItem("vlab-theme");
+      if(valid(legacy)){save(legacy);return legacy}
+    }catch(e){}
+    try{const v=sessionStorage.getItem(KEY);if(valid(v))return v}catch(e){}
+    return memory;
+  }
+  function darkNow(){
+    if(mode==="site-dark")return body.classList.contains("dark");
+    if(mode==="html-day")return !root.classList.contains("day");
+    if(mode==="body-light")return !body.classList.contains("light");
+    if(mode==="body-day")return !body.classList.contains("day");
+    return root.getAttribute("data-theme")!=="light";
+  }
+  function updateButton(dark){
+    const button=document.getElementById(mode==="html-attribute"?"themeToggle":"theme");
+    if(!button)return;
+    if(mode==="site-dark"){
+      button.setAttribute("aria-label",dark?"Switch to light mode":"Switch to dark mode");
+      return;
+    }
+    if(mode==="html-attribute"){
+      const icon=document.getElementById("themeIcon"), label=document.getElementById("themeLabel");
+      button.setAttribute("aria-checked",String(!dark));
+      if(icon)icon.textContent=dark?"🌙":"☀️";
+      if(label)label.textContent=dark?"Dark":"Light";
+      return;
+    }
+    if(mode==="html-day")button.setAttribute("aria-checked",String(!dark));
+    button.textContent=dark?"☀ Day mode":"☾ Dark mode";
+  }
+  function apply(v){
+    const dark=v==="dark";
+    if(mode==="site-dark")body.classList.toggle("dark",dark);
+    else if(mode==="html-day")root.classList.toggle("day",!dark);
+    else if(mode==="body-light")body.classList.toggle("light",!dark);
+    else if(mode==="body-day")body.classList.toggle("day",!dark);
+    else root.setAttribute("data-theme",dark?"dark":"light");
+    root.setAttribute("data-mka-theme",dark?"dark":"light");
+    updateButton(dark);
+  }
+  // Executed immediately after the opening body tag, before visible content.
+  apply(read());
+  document.addEventListener("DOMContentLoaded",()=>apply(read()));
+  window.addEventListener("pageshow",()=>apply(read()));
+  window.addEventListener("storage",e=>{if(e.key===KEY||e.key===null)apply(read())});
+  // Existing theme click handlers change the local CSS state first; the
+  // bubbled click then persists that choice for every other page.
+  document.addEventListener("click",e=>{
+    const toggle=e.target instanceof Element&&e.target.closest("#theme,#themeToggle");
+    if(!toggle)return;
+    const choice=darkNow()?"dark":"light";
+    save(choice);
+    apply(choice);
+  });
+})(MODE);"""
+
+
+def attach_shared_theme(source):
+    """Add the site-wide theme bridge to a known website or lab theme control."""
+    source=re.sub(r'<script id="mka-shared-theme">.*?</script>',"",source,flags=re.S)
+    if 'id="navigation"' in source and re.search(r'id=["\']theme["\']',source):
+        mode="site-dark"
+    elif re.search(r'id=["\']?themeToggle\b',source) and "data-theme" in source:
+        mode="html-attribute"
+        # Both the head initializer and existing click handler use the same key.
+        source=source.replace("localStorage.getItem('vlab-theme')","localStorage.getItem('mka-theme')")
+        source=source.replace("localStorage.setItem('vlab-theme',","localStorage.setItem('mka-theme',")
+        source=source.replace("var t='dark';try{t=localStorage.getItem('mka-theme')||'dark'",
+                              "var t='light';try{t=localStorage.getItem('mka-theme')||'light'")
+    elif re.search(r'document\.documentElement\.classList\.toggle\([\'"]day[\'"]',source):
+        mode="html-day"
+    elif re.search(r'document\.body\.classList\.toggle\([\'"]light[\'"]',source):
+        mode="body-light"
+    elif re.search(r'document\.body\.classList\.toggle\([\'"]day[\'"]',source):
+        mode="body-day"
+    else:
+        return source
+    script='<script id="mka-shared-theme">'+SHARED_THEME_JS.replace("})(MODE);","})("+json.dumps(mode)+");")+"</script>"
+    return re.sub(r'<body\b[^>]*>',lambda m:m.group(0)+script,source,count=1,flags=re.I)
+
+
+def apply_shared_theme(site, urls):
+    # Only modify generated public HTML, never the editable Labs sources.
+    pages=set(site.glob("*.html"))
+    pages.update(site/Path(unquote(url)) for url in urls)
+    count=0
+    for page in sorted(p for p in pages if p.is_file()):
+        content=page.read_text(encoding="utf-8")
+        themed=attach_shared_theme(content)
+        if 'id="mka-shared-theme"' in themed:
+            page.write_text(themed,encoding="utf-8")
+            count+=1
+    print(f"Shared light/dark preference applied to {count} website and lab pages.")
+
+
 def apply_academic_excellence(site, deploy=False):
     site=Path(site)
     modules=read_modules(site.parent/SOURCE_ROOT)
@@ -353,4 +466,5 @@ def apply_academic_excellence(site, deploy=False):
     sitemap=site/"sitemap.xml"; existing=sitemap.read_text(encoding="utf-8")
     entries="".join(f"  <url><loc>{e(BASE+path)}</loc></url>\n" for path in urls if "<loc>"+e(BASE+path)+"</loc>" not in existing)
     sitemap.write_text(existing.replace("</urlset>",entries+"</urlset>"),encoding="utf-8")
+    apply_shared_theme(site, urls)
     print(f"Academic Excellence: {len(modules)} module folders, {sum(len(m['labs']) for m in modules)} virtual labs; {len(urls)} learning pages generated from Labs/.")
