@@ -307,15 +307,28 @@ def optimize_static_assets(site):
     from PIL import Image
     assets=site/"assets"
     with Image.open(assets/"logo.webp") as img:
-        for size,name in [(48,"favicon-48.png"),(180,"apple-touch-icon.png"),(96,"logo-footer.webp")]:
+        for size,name in [(48,"favicon-48.png"),(180,"apple-touch-icon.png"),(192,"icon-192.png"),(512,"icon-512.png"),(96,"logo-footer.webp")]:
             out=img.convert("RGBA")
             out.thumbnail((size,size),Image.Resampling.LANCZOS)
             if name.endswith(".webp"):out.save(assets/name,quality=88,method=4)
             else:out.save(assets/name,optimize=True)
+        ico=img.convert("RGBA")
+        ico.thumbnail((64,64),Image.Resampling.LANCZOS)
+        ico.save(site/"favicon.ico",format="ICO",sizes=[(16,16),(32,32),(48,48),(64,64)])
+    # Stable icon paths for crawlers; this is an ordinary website, not an offline app.
+    manifest={"id":"./","name":"Prof. MKA Research Group","short_name":"Prof. MKA","start_url":"./","scope":"./","display":"browser","background_color":"#ffffff","theme_color":"#092341","icons":[{"src":"assets/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"assets/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}
+    (site/"site.webmanifest").write_text(json.dumps(manifest,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+    # Keep the actual animated logo for everyone else, but provide a transparent
+    # still to visitors who have enabled reduced motion.
+    animation=assets/"animated-logo-seo.webp"
+    if animation.is_file():
+        with Image.open(animation) as anim:
+            anim.seek(anim.n_frames//2)
+            anim.convert("RGBA").save(assets/"logo-still.webp",quality=82,method=4)
     with Image.open(assets/"We Publish Never Perish.webp") as img:
         out=img.convert("RGB");out.thumbnail((850,850),Image.Resampling.LANCZOS)
         out.save(assets/"motto-850.webp",quality=85,method=4)
-    print("Favicon, footer logo and responsive motto generated.")
+    print("Favicon, web manifest, reduced-motion logo, footer logo and responsive motto generated.")
 
 def minify_deploy_scripts(site):
     """Use the pinned JS parser/minifier on CI, retaining originals if unavailable."""
@@ -328,7 +341,7 @@ def minify_deploy_scripts(site):
         if not path.is_file():continue
         tmp=path.with_suffix(".tmp.js")
         try:
-            subprocess.run(command+[str(path),"--format","comments=false","--output",str(tmp)],check=True,timeout=90)
+            subprocess.run(command+[str(path),"--compress","--mangle","--format","comments=false","--output",str(tmp)],check=True,timeout=90)
             subprocess.run(["node","--check",str(tmp)],check=True,timeout=20)
             if 0<tmp.stat().st_size<path.stat().st_size:
                 print("Minified",name,path.stat().st_size,"->",tmp.stat().st_size)
@@ -439,8 +452,8 @@ def render_static(page,s,d,animated,nav_animation):
         s=s.replace("Loading world map…","World map loads when JavaScript is enabled. Country affiliations are listed below.")
     s=re.sub(r'(<img\b[^>]*\bclass="[^"]*nav-animated-logo[^"]*"[^>]*\bsrc=")assets/animated-logo(?:-seo|-nav)?\.(?:gif|webp)(?:\?[^"]*)?(")',lambda m:m.group(1)+("assets/animated-logo-nav.webp" if nav_animation else "assets/animated-logo-seo.webp" if animated else "assets/animated-logo.gif")+m.group(2),s)
     s=re.sub(r'(<img\b[^>]*\bclass="[^"]*home-animated-logo[^"]*"[^>]*\bsrc=")assets/animated-logo(?:-seo|-nav)?\.(?:gif|webp)(?:\?[^"]*)?(")',lambda m:m.group(1)+("assets/animated-logo-seo.webp" if animated else "assets/animated-logo.gif")+m.group(2),s)
-    # Keep decorative header and watermark ALT empty when the adjacent text already
-    # names the image. All meaningful photos and award images have specific ALT.
+    # Member-card category watermarks remain decorative; meaningful photographs
+    # and award images have specific ALT. Brand logo ALT is set below.
     s=s.replace('alt="Animated Prof. MKA Research Group logo"','alt="Animated logo of the Prof. MKA Research Group"')
     s=s.replace('<noscript><p class="error">Please enable JavaScript to display the research records.</p></noscript>','<noscript><p class="seo-noscript">The published research records are available above. Enable JavaScript to use search, filters, theme switching and interactive maps.</p></noscript>')
     s=re.sub(r'<!-- seo-related -->.*?<!-- /seo-related -->','',s,flags=re.S)
@@ -465,17 +478,29 @@ def apply_seo(d,deploy=False):
               f'<meta property="og:image:alt" content="{E("Dr. Maythem Kamal Abbas Al-Adilee" if page=="leader" else GROUP_NAME+" logo")}">',
               '<meta name="twitter:card" content="summary_large_image">',f'<meta name="twitter:title" content="{E(title)}">',
               f'<meta name="twitter:description" content="{E(desc)}">',f'<meta name="twitter:image" content="{E(image)}">',
+              f'<meta name="twitter:image:alt" content="{E("Dr. Maythem Kamal Abbas Al-Adilee" if page=="leader" else GROUP_NAME+" logo")}">',
               '<script type="application/ld+json">'+structured(page,d)+'</script>']
         if page=="index":head.append(f'<meta name="google-site-verification" content="{E(GOOGLE_VERIFICATION)}">')
         s=s.replace("</head>","\n<!-- mka-seo-head -->\n"+"\n".join(head)+"\n<!-- /mka-seo-head -->\n</head>",1)
         s=render_static(page,s,d,animated,nav_animation)
-        # Preserve the visual sizes while specifying intrinsic image proportions.
-        s=re.sub(r'<link rel="icon" href="assets/(?:logo\.webp|favicon-48\.png)(?:\?[^"]*)?">','<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48.png">',s)
-        if 'rel="apple-touch-icon"' not in s:
-            s=s.replace("</head>",'<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">\n</head>',1)
+        # Declare stable project-relative icon URLs, including legacy browser fallback.
+        s=re.sub(r'<link\b(?=[^>]*\brel="(?:icon|shortcut icon|apple-touch-icon|manifest)")[^>]*>\s*','',s,flags=re.I)
+        icons='<link rel="icon" type="image/x-icon" href="favicon.ico">\n<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48.png">\n<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">\n<link rel="manifest" href="site.webmanifest">\n'
+        s=s.replace("</head>",icons+"</head>",1)
         s=s.replace('<img src="assets/logo.webp" alt="">','<img src="assets/logo-footer.webp" alt="" width="96" height="96">')
+        # Both logos have meaningful ALT as requested. An explicitly named home
+        # link and aria-hidden footer image avoid repeated screen-reader branding.
+        s=re.sub(r'(<img\b[^>]*\bclass="[^"]*nav-animated-logo[^"]*"[^>]*\balt=")[^"]*(")',lambda m:m.group(1)+"Animated Prof. MKA Research Group logo"+m.group(2),s)
+        s=re.sub(r'(<a\b[^>]*\bclass="brand"[^>]*)(>)',lambda m:m.group(0) if 'aria-label=' in m.group(1) else m.group(1)+' aria-label="Prof. MKA Research Group home"'+m.group(2),s,count=1)
+        s=re.sub(r'(<img\b[^>]*\bsrc="assets/logo-footer\.webp(?:\?[^"]*)?"[^>]*\balt=")[^"]*(")',lambda m:m.group(1)+"Prof. MKA Research Group logo"+m.group(2),s)
+        s=re.sub(r'(<img\b[^>]*\bsrc="assets/logo-footer\.webp(?:\?[^"]*)?"[^>]*)(>)',lambda m:m.group(0) if 'aria-hidden=' in m.group(1) else m.group(1)+' aria-hidden="true"'+m.group(2),s)
         s=s.replace('src="assets/We Publish Never Perish.webp"','src="assets/motto-850.webp" loading="lazy" decoding="async"').replace('width="1600" height="533"','width="850" height="283"')
         s=re.sub(r'(<img\b[^>]*\bclass="[^"]*home-animated-logo[^"]*"[^>]*)(>)',lambda m:m.group(0) if 'width=' in m.group(1) else m.group(1)+' width="384" height="384" fetchpriority="high"'+m.group(2),s)
+        if (site/"assets/logo-still.webp").is_file():
+            # Use the same layout and normal animation, only selecting the still
+            # image on devices explicitly requesting less motion.
+            s=re.sub(r'<picture class="mka-logo-picture">\s*<source[^>]*>\s*(<img[^>]*>)\s*</picture>',r'\1',s)
+            s=re.sub(r'<img\b[^>]*\bclass="[^"]*(?:nav|home)-animated-logo[^"]*"[^>]*>',lambda m:'<picture class="mka-logo-picture"><source media="(prefers-reduced-motion: reduce)" srcset="assets/logo-still.webp">'+m.group(0)+'</picture>',s)
         if deploy:s=s.replace('href="index.html"','href="./"')
         s=re.sub(r'(<(?:script|link)\b[^>]*(?:src|href)="(?:style\.css|main\.js|workbook\.js|data/records\.js))\?[^"]*(")',r'\1?v=seo-20261231\2',s)
         # Google verification is from this specific URL-prefix property's owner.
@@ -532,16 +557,18 @@ body:not(.dark){--accent:#006b88}
 .footer-inner .brand img{width:40px;height:40px;margin-inline:9.5px}
 @media(max-width:950px){.home-visual{min-height:210px}.home-visual .home-animated-logo{width:min(100%,190px)}}
 @media(max-width:600px){.home-visual{min-height:190px}.home-visual .home-animated-logo{width:min(100%,170px)}}
+.mka-logo-picture{display:contents}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 /* /mka-seo-css */\n'''
     css.write_text(c,encoding="utf-8")
     if deploy:minify_deploy_scripts(site)
     # Cache keys depend on the exact built files, including each new workbook.
-    files=["style.css","main.js","workbook.js","collaboration-map.js","data/countries-110m.js","data/records.js","assets/animated-logo-seo.webp","assets/animated-logo-nav.webp","assets/favicon-48.png","assets/apple-touch-icon.png","assets/logo-footer.webp","assets/motto-850.webp"]
+    files=["style.css","main.js","workbook.js","collaboration-map.js","data/countries-110m.js","data/records.js","assets/animated-logo-seo.webp","assets/animated-logo-nav.webp","assets/logo-footer.webp","assets/motto-850.webp","assets/logo-still.webp"]
     cache={name:hashlib.sha256((site/name).read_bytes()).hexdigest()[:12] for name in files if (site/name).is_file()}
     for page in PAGE_SEO:
         path=site/(page+".html");content=path.read_text(encoding="utf-8")
         for name,version in cache.items():
-            content=re.sub(r'((?:src|href)="'+re.escape(name)+r')(?:\?[^"]*)?(")',lambda m:m.group(1)+"?v="+version+m.group(2),content)
+            content=re.sub(r'((?:src|srcset|href)="'+re.escape(name)+r')(?:\?[^"]*)?(")',lambda m:m.group(1)+"?v="+version+m.group(2),content)
         if deploy:
             # Inline the modest shared CSS at its original cascade position:
             # no extra render-blocking network request or flash of unstyled content.
