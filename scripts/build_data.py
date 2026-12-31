@@ -598,5 +598,7 @@ def main():
     if args.deploy:
         shutil.copyfile(SOURCE,TARGET.parent/"Research_Group.xlsx")
     apply_seo(result,args.deploy)
+    from academic_excellence import apply_academic_excellence
+    apply_academic_excellence(ROOT/"site", deploy=args.deploy)
     print("Generated:",{k:len(v) for k,v in result.items()})
 if __name__=="__main__":main()
