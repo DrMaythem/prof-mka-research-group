@@ -1,0 +1,173 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Synchronization, Race Conditions &amp; Deadlock</title>
+<meta name="description" content="Solve interactive Java threading scenarios involving shared state, synchronization, race conditions and deadlocks."><style>
+:root{font-family:system-ui,Segoe UI,sans-serif;color:#e9f1ff;background:#0e1726}*{box-sizing:border-box}body{margin:0 auto;padding:22px;max-width:1150px}h1{margin:0;font-size:clamp(25px,4vw,38px)}p{line-height:1.5}.muted{color:#afc1da}.panel{background:#192840;border:1px solid #344b69;border-radius:16px;padding:18px;margin-top:16px}.tabs,.controls{display:flex;flex-wrap:wrap;gap:9px}.tab,button{border:1px solid #567094;background:#263b59;color:white;border-radius:10px;padding:11px 14px;font-weight:700;cursor:pointer}.tab.active{background:#266bcb;border-color:#80baff}button:hover:not(:disabled){filter:brightness(1.17)}button:disabled{opacity:.4;cursor:not-allowed}.primary{background:#1478c9}.warn{background:#9a6020}.good{background:#14785b}.track{height:220px;position:relative;border-radius:13px;overflow:hidden;background:linear-gradient(#233c55 0 55%,#344960 55% 56%,#26364b 56%);margin-top:14px}.rail{position:absolute;top:145px;left:4%;right:4%;height:5px;background:#a7bed9;border-radius:8px}.robot{position:absolute;top:101px;left:var(--pos,5%);font-size:42px;transition:left 1.15s ease;z-index:4;filter:drop-shadow(0 3px 4px #0008)}.robot.small{top:37px;font-size:32px}.obstacle{position:absolute;top:99px;left:var(--x);width:35px;height:69px;border-radius:7px 7px 2px 2px;background:repeating-linear-gradient(45deg,#e4a439 0 10px,#593d1b 10px 20px);border:3px solid #ffd18c;transition:transform .7s ease,opacity .7s;z-index:3}.obstacle.open{transform:translateY(-105px);opacity:.45}.flag{position:absolute;right:3%;top:97px;font-size:45px}.tag{position:absolute;top:175px;font-size:12px;color:#d5e5f7;transform:translateX(-25%)}.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}.stat{background:#243853;border-radius:10px;padding:12px}.stat b{display:block;font-size:18px;margin-top:5px}.instruction{border-left:5px solid #5fb3ff;background:#223b5a;padding:14px;border-radius:9px;font-size:17px;line-height:1.5}.steps{margin:12px 0;padding-left:22px;line-height:1.9}.steps li.done{color:#6de3b4}.steps li.current{color:#ffd178;font-weight:800}.log{max-height:155px;overflow:auto;background:#0e1a2c;border-radius:10px;padding:12px;font-family:ui-monospace,monospace;font-size:13px;line-height:1.7}code,pre{font-family:ui-monospace,monospace}pre{white-space:pre-wrap;overflow:auto;background:#0e1a2c;padding:13px;border-radius:9px;font-size:13px;line-height:1.55}.pill{display:inline-block;background:#334e6c;padding:4px 9px;border-radius:20px;font-size:12px;margin:2px}.success{color:#78e8b8}.error{color:#ffb5a7}.footer{font-size:13px;color:#afc1da}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}@media(max-width:600px){body{padding:12px}.track{height:205px}.robot{font-size:33px}.obstacle{width:25px}.controls button{flex:1 1 42%}}
+.brand{display:flex;align-items:center;gap:18px;flex-wrap:wrap}.logo{height:110px;width:auto;background:transparent;flex:none;filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 10px #ffffffb0)}@media(max-width:600px){.logo{height:80px}}
+.wm{position:fixed;inset:0;z-index:-1;pointer-events:none;display:flex;align-items:center;justify-content:center}.wm img{width:min(70vw,900px);height:auto;opacity:.22;filter:drop-shadow(0 0 6px #fff) drop-shadow(0 0 22px #ffffffa0)}.panel{background:rgba(25,40,64,.84)}.stat{background:rgba(36,56,83,.85)}.obstacle.open.high{transform:translateY(-140px);opacity:.35}.nt{position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:6px;font:700 13px system-ui,sans-serif;color:#46e08f;background:#0e2a1fcc;border:1px solid #46e08f;border-radius:12px;padding:2px 8px;white-space:nowrap;display:none;filter:none}.robot.small .nt{font-size:12px}.nt.wt{color:#ffd23f;border-color:#ffd23f;background:#2e2808cc}
+.zone{position:absolute;left:36%;width:25%;top:14px;bottom:14px;border:2px dashed #7fb4ff;border-radius:14px;background:#2b4a7440;display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;line-height:1.55;color:#d9e8fb;z-index:1;padding:6px}.zone b{font-size:17px;color:#fff}.nt.bad{color:#ff7b6b;border-color:#ff7b6b;background:#33100ccc}.nt.rd{color:#7fc4ff;border-color:#7fc4ff;background:#0c2238cc}.btnrow{display:flex;flex-wrap:wrap;gap:9px;margin-top:9px}.rowlabel{font-size:13px;color:#afc1da;margin-top:12px}.vault .locked{color:#ffd23f}.brand>div{flex:1 1 320px;min-width:0}
+.stage{display:grid;grid-template-columns:1fr 1.05fr 1fr;gap:12px;margin-top:14px;align-items:stretch}.side{background:#203450;border:2px solid #3b5679;border-radius:14px;padding:12px;transition:.3s}.side.holding{border-color:#46e08f;box-shadow:0 0 14px #46e08f55}.side.blocked{border-color:#ffd23f;box-shadow:0 0 14px #ffd23f44}.side.dead{border-color:#ff7b6b;box-shadow:0 0 14px #ff7b6b66}.side.done{opacity:.78;border-color:#6de3b4}.sh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:16px}.sh .rb{font-size:34px}.stage .nt{position:static;transform:none;margin:0;display:inline-block}.bubble{margin:10px 0;padding:8px 10px;background:#12233a;border-radius:12px;font-size:13px;line-height:1.6;border:1px dashed #5d7ea6}.mini{background:#0e1a2c;border-radius:10px;padding:8px;font-family:ui-monospace,monospace;font-size:12.5px;line-height:1.7}.ln{white-space:pre;color:#8fa6c4;transition:.25s;padding:0 4px;border-radius:4px;overflow:hidden}.ln.cur{background:#1f4f86;color:#fff;font-weight:700}.ln.stuck{background:#6b4d0f;color:#ffe08a;font-weight:700}.ln.past{color:#6de3b4}.vault{background:linear-gradient(#2a4568,#1b2f4b);border:3px solid #7fb4ff;border-radius:16px;padding:14px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:8px;box-shadow:inset 0 0 22px #0006}.vault .vt{font-weight:800;letter-spacing:.05em;font-size:14px;color:#cfe3ff}.vault .big{font-size:56px;font-weight:900;line-height:1}.vault .big.bad{color:#ff7b6b;animation:fl .6s 3}@keyframes fl{50%{opacity:.3}}.hook,.wait{font-size:14px;background:#12233a;border-radius:10px;padding:6px 8px}.wait{color:#ffd23f}.wait.bad{color:#ff7b6b}.vs{font-size:13px}.vs.bad{color:#ff7b6b;font-weight:700}@media(max-width:800px){.stage{grid-template-columns:1fr}}
+
+/* ===== Light / dark theme ===== */
+.theme-toggle{display:inline-flex;align-items:center;gap:9px;padding:8px 14px;border-radius:999px;font-size:14px;margin-left:auto;align-self:flex-start}
+.theme-toggle .sw{position:relative;width:42px;height:22px;border-radius:999px;background:#567094;flex:none;transition:background .2s}
+.theme-toggle .sw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s}
+html[data-theme=light] .theme-toggle .sw{background:#266bcb}
+html[data-theme=light] .theme-toggle .sw::after{transform:translateX(20px)}
+html[data-theme=light]{color:#14233a;background:#eef3fa;color-scheme:light}
+html[data-theme=light] .muted,html[data-theme=light] .footer{color:#4a5d78}
+html[data-theme=light] .panel{background:rgba(255,255,255,.88);border-color:#b9c9de}
+html[data-theme=light] .tab,html[data-theme=light] button{background:#e3ebf6;border-color:#9db3d1;color:#14233a}
+html[data-theme=light] .tab.active{background:#266bcb;border-color:#1a54a3;color:#fff}
+html[data-theme=light] .primary{background:#1478c9;color:#fff}
+html[data-theme=light] .warn{background:#c77a25;color:#fff}
+html[data-theme=light] .good{background:#14785b;color:#fff}
+html[data-theme=light] .track{background:linear-gradient(#cfe2f5 0 55%,#a9bdd3 55% 56%,#c3d1e0 56%)}
+html[data-theme=light] .rail{background:#6f89aa}
+html[data-theme=light] .tag{color:#2a3f5c}
+html[data-theme=light] .stat{background:rgba(228,238,250,.95)}
+html[data-theme=light] .instruction{background:#e1edfb;border-left-color:#266bcb}
+html[data-theme=light] .steps li.done{color:#0e8a5f}
+html[data-theme=light] .steps li.current{color:#a35f00}
+html[data-theme=light] .log,html[data-theme=light] pre{background:#f3f7fc;border:1px solid #c9d6e7;color:#14233a}
+html[data-theme=light] .pill{background:#d6e3f4}
+html[data-theme=light] .success{color:#0e8a5f}
+html[data-theme=light] .error{color:#c0392b}
+html[data-theme=light] .logo{filter:drop-shadow(0 0 2px #0003)}
+html[data-theme=light] .wm img{filter:none;opacity:.12}
+html[data-theme=light] .nt{background:#e5fbef;color:#0b7a46;border-color:#0b7a46}
+html[data-theme=light] .nt.wt{background:#fff6d6;color:#8a6500;border-color:#8a6500}
+
+html[data-theme=light] .zone{background:#cfe0f5a0;border-color:#266bcb;color:#1c3250}
+html[data-theme=light] .zone b{color:#0f2540}
+html[data-theme=light] .nt.bad{background:#ffe9e5;color:#b3261e;border-color:#b3261e}
+html[data-theme=light] .nt.rd{background:#e3f1ff;color:#0b5cad;border-color:#0b5cad}
+html[data-theme=light] .rowlabel{color:#4a5d78}
+html[data-theme=light] .vault .locked{color:#a35f00}
+html[data-theme=light] .side{background:#e6eef9;border-color:#a9bedb}
+html[data-theme=light] .side.holding{border-color:#14a05f;box-shadow:0 0 12px #14a05f55}
+html[data-theme=light] .side.blocked{border-color:#d49a00;box-shadow:0 0 12px #d49a0055}
+html[data-theme=light] .side.dead{border-color:#c0392b;box-shadow:0 0 12px #c0392b55}
+html[data-theme=light] .side.done{border-color:#14a05f}
+html[data-theme=light] .bubble{background:#f3f7fc;border-color:#8fa9c9}
+html[data-theme=light] .mini{background:#f3f7fc;border:1px solid #c9d6e7}
+html[data-theme=light] .ln{color:#4a5d78}
+html[data-theme=light] .ln.cur{background:#cfe3ff;color:#0f2540}
+html[data-theme=light] .ln.stuck{background:#ffe8a8;color:#6b4300}
+html[data-theme=light] .ln.past{color:#0e8a5f}
+html[data-theme=light] .vault{background:linear-gradient(#dbe8f8,#c3d6ee);border-color:#266bcb;box-shadow:inset 0 0 18px #0002}
+html[data-theme=light] .vault .vt{color:#1c3250}
+html[data-theme=light] .vault .big.bad,html[data-theme=light] .wait.bad,html[data-theme=light] .vs.bad{color:#c0392b}
+html[data-theme=light] .hook,html[data-theme=light] .wait{background:#f3f7fc}
+html[data-theme=light] .wait{color:#8a6500}
+html[data-theme=light] .wait.bad{color:#c0392b}
+</style><script>(function(){var t='dark';try{t=localStorage.getItem('vlab-theme')||'dark'}catch(e){}document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark')})();</script></head><body><div class="wm" aria-hidden="true"><img alt="Prof. MKA Research Group watermark" src="../../assets/lab-watermark.webp"></div><header class="brand"><picture><source media="(prefers-reduced-motion: reduce)" srcset="../../assets/lab-watermark.webp"><img class="logo" alt="Prof. MKA Research Group logo" src="../../assets/lab-logo.webp"></picture><div><h1>🔐 Java Thread Rescue: Synchronization</h1><p class="muted">Four playable cases · Control two robot threads, protect shared data, and see how locks prevent race conditions and deadlock.</p></div><button class="theme-toggle" id="themeToggle" type="button" role="switch" aria-checked="false" aria-label="Toggle dark and light mode"><span id="themeIcon">🌙</span><span class="sw"></span><span id="themeLabel">Dark</span></button></header>
+<section class="panel"><strong>Choose a case</strong><div class="tabs" id="tabs" style="margin-top:12px"></div></section>
+<section class="panel"><div class="top"><div><h2 id="caseTitle" style="margin:0 0 5px"></h2><div id="caseIntro" class="muted"></div></div><button id="reset">↻ Restart case</button></div><div class="stage"><div class="side" id="sideA"></div><div class="vault" id="vault"></div><div class="side" id="sideB"></div></div><div class="status" style="margin-top:12px"><div class="stat">Robot A <b id="stateA"></b></div><div class="stat">Robot B <b id="stateB"></b></div><div class="stat">Lock / monitor <b id="lockTxt"></b></div><div class="stat">Progress <b id="progress"></b></div></div></section>
+<section class="panel"><h3 style="margin-top:0">🎯 Your next action</h3><div class="instruction" id="instruction"></div><div id="ctrl"></div><div id="feedback" style="margin-top:12px" aria-live="polite"></div></section>
+<section class="panel"><h3 style="margin-top:0">📋 Mission checklist</h3><ol id="steps" class="steps"></ol></section>
+<section class="panel"><details><summary style="cursor:pointer;font-weight:700">📖 Java concept & example code (expand)</summary><p id="explanation"></p><pre id="code"></pre><p class="footer">Teaching model: each button represents one step executed by a Java thread. The game abstracts the scheduler, memory visibility and monitor internals. Inside <code>synchronized</code>, only one thread at a time can hold a given monitor; other threads trying to enter become <code>BLOCKED</code> until it is released. Real programs may interleave threads in many other ways.</p></details></section>
+<section class="panel"><h3 style="margin-top:0">🧾 Execution log</h3><div class="log" id="log"></div></section>
+<script>
+const $=id=>document.getElementById(id);const oth=r=>r==='A'?'B':'A';
+const ok=m=>({msg:m}),er=m=>({err:m});
+function fresh(){const R=()=>({st:'READY',pos:5,reg:null,val:null,added:false,wrote:false,have:[],wait:null});return{A:R(),B:R(),counter:0,lock:null,locks:{L1:null,L2:null},fin:false,dead:false}}
+/* ---------- Case 1: race condition (guided) ---------- */
+function act1(S,id){const[r,v]=id.split('_'),X=S[r];
+ if(v==='read'){X.reg=S.counter;X.pos=38;X.st='READ';return ok(`Robot ${r} READ the counter: tmp = ${X.reg} (no lock).`)}
+ if(v==='add'){X.val=X.reg+1;X.added=true;X.st='ADDED';return ok(`Robot ${r} ADDED 1 to its local copy: tmp = ${X.reg} + 1 = ${X.val}. The shared counter has not changed yet.`)}
+ S.counter=X.val;X.pos=85;X.st='DONE';S.last=r;
+ if(S.A.st==='DONE'&&S.B.st==='DONE'){S.fin=true;return ok(`Robot ${r} WROTE ${X.val} to the counter. Expected counter = 2 but it is ${S.counter}: one increment was LOST — a race condition!`)}
+ return ok(`Robot ${r} WROTE ${X.val} to the shared counter.`)}
+function tag1(S,r){const X=S[r];if(X.st==='READ')return['Read '+X.reg,'rd'];if(X.st==='ADDED')return['tmp = '+X.val,'rd'];if(X.st==='DONE'){return(S.fin&&S.counter<2&&S.last===r)?['Lost update!','bad']:['Wrote '+S.counter,'']}return null}
+/* ---------- Case 2: synchronized block (free) ---------- */
+function act2(S,id){const[r,v]=id.split('_'),X=S[r],O=S[oth(r)],o=oth(r);
+ if(X.st==='DONE')return er(`Robot ${r} has already finished.`);
+ if(v==='lock'){
+  if(X.st==='LOCKED')return er(`Robot ${r} already holds the lock.`);
+  if(X.st==='BLOCKED')return er(`Robot ${r} is already BLOCKED, waiting for ${o} to release the lock.`);
+  if(S.lock===null){S.lock=r;X.st='LOCKED';X.pos=38;return ok(`Robot ${r} entered synchronized(lock) and now holds the monitor.`)}
+  X.st='BLOCKED';X.pos=22;return ok(`Robot ${r} reached synchronized(lock), but ${S.lock} holds it → ${r} is BLOCKED (not running).`)}
+ if(X.st==='BLOCKED')return er(`Robot ${r} is BLOCKED: it cannot do anything until ${o} releases the lock.`);
+ if(X.st!=='LOCKED')return er(`Robot ${r} is outside synchronized. Its code touches the counter only inside synchronized(lock), so acquire the lock first.`);
+ if(v==='read'){if(X.reg!==null)return er(`Robot ${r} already read the counter.`);X.reg=S.counter;return ok(`Robot ${r} READ the counter: tmp = ${X.reg} (while holding the lock).`)}
+ if(v==='add'){if(X.reg===null)return er(`Robot ${r} must READ the counter before it can add 1.`);if(X.added)return er(`Robot ${r} already added 1.`);X.val=X.reg+1;X.added=true;return ok(`Robot ${r} ADDED 1 to its local copy: tmp = ${X.reg} + 1 = ${X.val}.`)}
+ if(v==='write'){if(X.reg===null)return er(`Robot ${r} must READ the counter first.`);if(!X.added)return er(`Robot ${r} must ADD 1 to its local copy before writing.`);if(X.wrote)return er(`Robot ${r} already wrote.`);S.counter=X.val;X.wrote=true;return ok(`Robot ${r} WROTE ${X.val} to the shared counter.`)}
+ if(!X.wrote)return er(`Robot ${r} cannot leave the synchronized block before finishing read → add 1 → write.`);
+ S.lock=null;X.st='DONE';X.pos=85;let m=`Robot ${r} left synchronized and released the lock.`;
+ if(O.st==='BLOCKED'){S.lock=o;O.st='LOCKED';O.pos=38;m+=` ${o} was BLOCKED and now acquires the lock.`}
+ if(S.A.st==='DONE'&&S.B.st==='DONE'){S.fin=true;m+=` Final counter = ${S.counter} — no lost update!`}
+ return ok(m)}
+function tag2(S,r){const X=S[r];if(X.st==='BLOCKED')return['Blocked','wt'];if(X.st==='LOCKED')return['Holds lock',''];return null}
+/* ---------- Cases 3 & 4: two locks (free) ---------- */
+const ORD3={A:['L1','L2'],B:['L2','L1']},ORD4={A:['L1','L2'],B:['L1','L2']};
+const actLocks=(ord,rule)=>(S,id)=>{const[r,v]=id.split('_'),X=S[r],o=oth(r),O=S[o];
+ if(X.st==='DONE')return er(`Robot ${r} has already finished.`);
+ if(X.st==='BLOCKED')return er(`Robot ${r} is BLOCKED waiting for ${X.wait}; it cannot act until ${X.wait} is released.`);
+ if(v==='work'){if(X.have.length<2)return er(`Robot ${r} needs BOTH locks before it can work (it holds ${X.have.join('+')||'nothing'}).`);
+  X.have.forEach(k=>S.locks[k]=null);const rel=X.have.join(' + ');X.have=[];X.st='DONE';X.pos=85;let m=`Robot ${r} finished its work and released ${rel}.`;
+  if(O.st==='BLOCKED'&&S.locks[O.wait]===null){S.locks[O.wait]=o;O.have.push(O.wait);m+=` ${o} was BLOCKED on ${O.wait} and now acquires it.`;O.wait=null;O.st='HOLDING';O.pos=38}
+  if(S.A.st==='DONE'&&S.B.st==='DONE'){S.fin=true;m+=' Both robots finished — no deadlock!'}return ok(m)}
+ if(X.have.includes(v))return er(`Robot ${r} already holds ${v}.`);
+ const need=ord[r][X.have.length];if(v!==need)return er(`${rule} For robot ${r} the next lock to take is ${need}, not ${v}.`);
+ if(S.locks[v]===null){S.locks[v]=r;X.have.push(v);X.st='HOLDING';X.pos=38;return ok(`Robot ${r} acquired ${v}.`)}
+ X.st='BLOCKED';X.wait=v;X.pos=22;let m=`${v} is held by ${S.locks[v]}, so robot ${r} is BLOCKED waiting for it.`;
+ if(O.st==='BLOCKED'){S.fin=true;S.dead=true;m=`💥 DEADLOCK! ${r} waits for ${v} (held by ${o}) while ${o} waits for ${O.wait} (held by ${r}). Neither can ever continue.`}
+ return ok(m)};
+function tag3(S,r){const X=S[r];if(X.st==='BLOCKED')return S.dead?['Deadlock!','bad']:['Blocked','wt'];if(X.st==='HOLDING')return['Holds '+X.have.join('+'),''];return null}
+const LC={a:['synchronized (L1) {','  synchronized (L2) {','    work();','  } }'],b:['synchronized (L2) {','  synchronized (L1) {','    work();','  } }']};
+const pcLock=(S,r)=>S[r].st==='DONE'?4:S[r].have.length;
+const localKeys=(S,r)=>`🔑 keys held: ${S[r].have.length?S[r].have.join(' + '):'none'}<br>${S[r].st==='BLOCKED'?'⏳ waiting for '+S[r].wait:S[r].st==='DONE'?'✅ finished, keys returned':'🧠 working toward both locks'}`;
+function vault34(S){let h='<div class="vt">🗝️ TWO LOCKS (hooks)</div>'+['L1','L2'].map(k=>`<div class="hook">🪝 ${k}: ${S.locks[k]?`<span class="locked">🔑 held by ${S.locks[k]}</span>`:'🔑 free'}</div>`).join('');
+ ['A','B'].forEach(r=>{if(S[r].st==='BLOCKED')h+=`<div class="wait ${S.dead?'bad':''}">⏳ ${r} waits for ${S[r].wait} (held by ${S.locks[S[r].wait]})</div>`});
+ if(S.dead)h+='<div class="vs bad">💥 circular wait = DEADLOCK</div>';return h}
+function side(S,r,c){const X=S[r],lines=c.lines(r),pc=c.pc(S,r),t=c.tag(S,r),blk=X.st==='BLOCKED';
+ const code=lines.map((l,i)=>`<div class="ln ${i===pc?(blk?'stuck':'cur'):i<pc?'past':''}">${i===pc?(blk?'⏳':'▶'):i<pc?'✓':'·'} ${l}</div>`).join('');
+ return `<div class="sh"><span class="rb">${r==='A'?'🤖':'🦾'}</span><b>Robot ${r}</b>${t?`<span class="nt ${t[1]}" style="display:inline-block">${t[0]}</span>`:''}</div><div class="bubble">${c.local(S,r)}</div><div class="mini">${code}</div>`}
+const sideCls=(S,r)=>{const X=S[r];return 'side '+(S.dead&&X.st==='BLOCKED'?'dead':X.st==='BLOCKED'?'blocked':(X.st==='DONE'?'done':(X.st==='LOCKED'||X.st==='HOLDING')?'holding':''))};
+const cases=[
+{name:'1 · Race Condition',mode:'guided',intro:'No lock at all. Watch two threads update one shared counter and lose an update.',
+ btns:[['A_read','🤖 A: 1 · read'],['A_add','🤖 A: 2 · add 1'],['A_write','🤖 A: 3 · write'],['B_read','🦾 B: 1 · read'],['B_add','🦾 B: 2 · add 1'],['B_write','🦾 B: 3 · write']],
+ steps:[['A_read','Robot A READS the shared counter (it sees 0).'],['B_read','Robot B READS the counter too — A has not written yet, so B also sees 0.'],['A_add','Robot A ADDS 1 to its own local copy: 0 + 1 = 1.'],['A_write','Robot A WRITES 1 back to the shared counter.'],['B_add','Robot B ADDS 1 to its stale local copy: 0 + 1 = 1.'],['B_write','Robot B WRITES 1 back, overwriting A’s update.']],
+ act:act1,tag:tag1,vault:S=>`<div class="vt">🏦 SHARED COUNTER</div><div class="big ${S.fin&&S.counter<2?'bad':''}">${S.counter}</div><div class="vs ${S.fin&&S.counter<2?'bad':''}">${S.fin&&S.counter<2?'❌ expected 2 — an update was lost':'🔓 no lock protects this data'}</div>`,lines:()=>['tmp = counter;     // 1. read','tmp = tmp + 1;     // 2. add 1','counter = tmp;     // 3. write'],pc:(S,r)=>({READY:0,READ:1,ADDED:2,DONE:3})[S[r].st],local:(S,r)=>`🧠 local copy: tmp = ${S[r].added?S[r].val:S[r].reg===null?'?':S[r].reg}<br>🔑 no lock used`,lockTxt:()=>'None (unprotected)',
+ explanation:'counter++ is really three separate steps: 1) read, 2) add 1, 3) write. Without synchronization two threads can both read the same old value, so one increment overwrites the other. This is a race condition and a lost update. Expected result: 2. Actual result: 1.',
+ code:`int counter = 0;           // shared, NOT protected\n\n// Thread A and Thread B both run:\nint tmp = counter;         // 1. read\ntmp = tmp + 1;             // 2. add 1\ncounter = tmp;             // 3. write\n\n// Bad interleaving:\n// A.read(0)  B.read(0)  A.add(1)  A.write(1)  B.add(1)  B.write(1)\n// => counter == 1, one update lost`},
+{name:'2 · synchronized Block',mode:'free',intro:'Protect the counter with a lock. Decide which robot acts next — the rules are enforced like Java.',
+ btns:[['A_lock','🤖 A: enter synchronized'],['A_read','🤖 A: 1 · read'],['A_add','🤖 A: 2 · add 1'],['A_write','🤖 A: 3 · write'],['A_unlock','🤖 A: exit synchronized'],['B_lock','🦾 B: enter synchronized'],['B_read','🦾 B: 1 · read'],['B_add','🦾 B: 2 · add 1'],['B_write','🦾 B: 3 · write'],['B_unlock','🦾 B: exit synchronized']],
+ act:act2,tag:tag2,vault:S=>`<div class="vt">🏦 SHARED COUNTER</div><div class="big">${S.counter}</div><div class="hook">🪝 lock hook: ${S.lock?`<span class="locked">🔑 key taken by ${S.lock}</span>`:'🔑 key is free'}</div>`,lines:()=>['synchronized (lock) {','  tmp = counter;    // 1. read','  tmp = tmp + 1;    // 2. add 1','  counter = tmp;    // 3. write','}'],pc:(S,r)=>{const X=S[r];return X.st==='DONE'?5:X.st==='LOCKED'?(X.wrote?4:X.added?3:X.reg===null?1:2):0},local:(S,r)=>`🧠 local copy: tmp = ${S[r].added?S[r].val:S[r].reg===null?'?':S[r].reg}<br>${S[r].st==='LOCKED'?'🔑 holds the key':S[r].st==='BLOCKED'?'⏳ waiting at the door':'🔑 no key'}`,lockTxt:S=>S.lock?'Held by '+S.lock:'Free',
+ goals:S=>[['Robot A completes its update',S.A.st==='DONE'],['Robot B completes its update',S.B.st==='DONE'],['Final counter = 2 with no lost update',S.fin&&S.counter===2]],
+ explanation:'A synchronized block lets only one thread at a time hold the monitor. The second thread that tries to enter becomes BLOCKED until the first thread leaves. The read-modify-write becomes atomic with respect to other threads using the same lock, so no update is lost.',
+ code:`final Object lock = new Object();\nint counter = 0;\n\n// Thread A and Thread B both run:\nsynchronized (lock) {\n    int tmp = counter;     // 1. read\n    tmp = tmp + 1;         // 2. add 1\n    counter = tmp;         // 3. write\n}                          // lock released here\n\n// Equivalent for a method:\n// synchronized void increment() { counter++; }`},
+{name:'3 · Deadlock',mode:'free',intro:'Two locks, opposite order. Try to finish — or discover how threads end up stuck forever.',
+ btns:[['A_L1','🤖 A: lock(L1)'],['A_L2','🤖 A: lock(L2)'],['A_work','🤖 A: do work & release'],['B_L1','🦾 B: lock(L1)'],['B_L2','🦾 B: lock(L2)'],['B_work','🦾 B: do work & release']],
+ act:actLocks(ORD3,'Code order: A locks L1 then L2; B locks L2 then L1.'),tag:tag3,vault:vault34,lines:r=>LC[r==='A'?'a':'b'],pc:pcLock,local:localKeys,lockTxt:S=>`L1: ${S.locks.L1||'free'} · L2: ${S.locks.L2||'free'}`,
+ goals:S=>[['Both robots finish — or you trigger and observe a deadlock',S.fin]],
+ explanation:'Robot A takes L1 then L2, but robot B takes L2 then L1. If each grabs its first lock before the other finishes, each then waits forever for the lock the other holds: deadlock. Both threads stay BLOCKED. Try different orders of actions to see both outcomes.',
+ code:`// Thread A:\nsynchronized (L1) {\n    synchronized (L2) { work(); }\n}\n\n// Thread B:\nsynchronized (L2) {\n    synchronized (L1) { work(); }\n}\n\n// A holds L1, B holds L2, each waits for the other: DEADLOCK`},
+{name:'4 · Lock Ordering Fix',mode:'free',intro:'Same two locks, but every thread must lock L1 first, then L2. Can you still get a deadlock?',
+ btns:[['A_L1','🤖 A: lock(L1)'],['A_L2','🤖 A: lock(L2)'],['A_work','🤖 A: do work & release'],['B_L1','🦾 B: lock(L1)'],['B_L2','🦾 B: lock(L2)'],['B_work','🦾 B: do work & release']],
+ act:actLocks(ORD4,'Policy: every thread must lock L1 first, then L2.'),tag:tag3,vault:vault34,lines:()=>LC.a,pc:pcLock,local:localKeys,lockTxt:S=>`L1: ${S.locks.L1||'free'} · L2: ${S.locks.L2||'free'}`,
+ goals:S=>[['Robot A finishes its work',S.A.st==='DONE'],['Robot B finishes its work',S.B.st==='DONE'],['No deadlock occurred',S.fin&&!S.dead]],
+ explanation:'If all threads acquire multiple locks in the same global order, a circular wait cannot form. A thread that cannot get L1 is simply BLOCKED until the other thread finishes; it never holds L2 while waiting for L1. This is the standard way to prevent this kind of deadlock.',
+ code:`// Rule: always lock L1 before L2\n\n// Thread A and Thread B both run:\nsynchronized (L1) {\n    synchronized (L2) { work(); }\n}\n\n// If A holds L1, B waits for L1 (BLOCKED).\n// A finishes, releases both, then B proceeds.`}
+];
+let idx=0,step=0,busy=false,S=fresh();
+function render(){const c=cases[idx];$('tabs').innerHTML=cases.map((x,i)=>`<button class="tab ${i===idx?'active':''}" data-case="${i}">${x.name}</button>`).join('');document.querySelectorAll('[data-case]').forEach(el=>el.onclick=()=>start(+el.dataset.case));
+ $('caseTitle').textContent=c.name;$('caseIntro').textContent=c.intro;$('explanation').textContent=c.explanation;$('code').textContent=c.code;
+ const row=p=>`<div class="rowlabel">${p==='A'?'🤖 Robot A':'🦾 Robot B'}</div><div class="btnrow">${c.btns.filter(b=>b[0][0]===p).map(b=>`<button data-act="${b[0]}" class="${p==='A'?'primary':'good'}">${b[1]}</button>`).join('')}</div>`;
+ $('ctrl').innerHTML=row('A')+row('B');document.querySelectorAll('[data-act]').forEach(el=>el.onclick=()=>act(el.dataset.act));update()}
+function update(){const c=cases[idx],g=c.mode==='guided',next=g?c.steps[step]:null;
+ $('vault').innerHTML=c.vault(S);['A','B'].forEach(r=>{$('side'+r).innerHTML=side(S,r,c);$('side'+r).className=sideCls(S,r)});$('stateA').textContent=S.A.st;$('stateB').textContent=S.B.st;$('lockTxt').textContent=c.lockTxt(S);
+ const goals=g?null:c.goals(S);$('progress').textContent=g?step+' / '+c.steps.length:goals.filter(x=>x[1]).length+' / '+goals.length;
+ $('instruction').textContent=S.fin?(S.dead?'💥 The scenario ended in DEADLOCK. Restart to try again, or open Case 4 to see how to prevent it.':'🏆 Mission complete! Choose another case or restart.'):g?`Step ${step+1} of ${c.steps.length}: ${next[1]} Click “${c.btns.find(b=>b[0]===next[0])[1]}”.`:'All switches are enabled. Decide which robot should act next and what it should do — the rules are enforced exactly as Java would enforce them.';
+ $('steps').innerHTML=g?c.steps.map((s,i)=>`<li class="${i<step?'done':i===step?'current':''}">${i<step?'✓ ':''}${s[1]}</li>`).join(''):goals.map(x=>`<li class="${x[1]?'done':''}">${x[1]?'✓ ':''}${x[0]}</li>`).join('');
+ document.querySelectorAll('[data-act]').forEach(el=>el.disabled=busy||S.fin||(g&&(!next||el.dataset.act!==next[0])));
+}
+function log(s){const p=document.createElement('div');p.textContent=`${new Date().toLocaleTimeString()} · ${s}`;$('log').prepend(p)}
+function start(i){idx=i;step=0;busy=false;S=fresh();$('feedback').className='';$('feedback').textContent=cases[i].mode==='guided'?'Follow the highlighted next action. Only the correct switch is enabled.':'Challenge mode: every switch is enabled. Choose the right action yourself.';$('log').innerHTML='';render();log('Case started: '+cases[i].name)}
+function act(id){if(busy||S.fin)return;const c=cases[idx];
+ if(c.mode==='guided'){if(id!==c.steps[step][0])return}
+ const res=c.act(S,id);const label=c.btns.find(b=>b[0]===id)[1];
+ if(res.err){$('feedback').className='error';$('feedback').textContent='❌ Not allowed: '+res.err;log('INVALID · '+label+' — '+res.err);return}
+ busy=true;if(c.mode==='guided')step++;$('feedback').className=S.dead?'error':'success';$('feedback').textContent=(S.fin?(S.dead?'':'🏆 Mission completed! '):'')+res.msg;log(label+': '+res.msg);if(S.fin)log(S.dead?'SCENARIO ENDED: DEADLOCK':'MISSION COMPLETE');
+ update();setTimeout(()=>{busy=false;update()},650)}
+$('reset').onclick=()=>start(idx);start(0);
+</script><script>(function(){var b=document.getElementById('themeToggle');function paint(){var l=document.documentElement.getAttribute('data-theme')==='light';b.setAttribute('aria-checked',l);document.getElementById('themeIcon').textContent=l?'☀️':'🌙';document.getElementById('themeLabel').textContent=l?'Light':'Dark'}b.onclick=function(){var l=document.documentElement.getAttribute('data-theme')==='light';var n=l?'dark':'light';document.documentElement.setAttribute('data-theme',n);try{localStorage.setItem('vlab-theme',n)}catch(e){}paint()};paint()})();</script></body></html>
