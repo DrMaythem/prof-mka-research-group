@@ -194,8 +194,79 @@ def clean_lab_head(source):
     source=re.sub(r'<nav\b[^>]*class="mka-lab-breadcrumb"[^>]*>.*?</nav>',"",source,flags=re.S)
     return source
 
+def homepage_logo_styles(css):
+    """Reuse only the homepage emblem rules, avoiding other site layout styles."""
+    frame = "header .mka-lab-logo-frame"
+    image = frame + " .nav-animated-logo"
+    selectors = {
+        ".nav .brand .nav-logo-frame": frame,
+        ".nav .brand .nav-animated-logo": image,
+        "body.dark .nav .brand .nav-animated-logo":
+            'html:not(.day):not(.light):not([data-theme="light"]) body:not(.day):not(.light) ' + image,
+        ".mka-logo-picture": frame + " .mka-logo-picture",
+    }
+    # The site's stylesheet uses simple rules, @media and @keyframes.
+    # Preserve the surrounding responsive media queries and rule order.
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    blocks = re.compile(r"([^{}]+)\{((?:[^{}]|\{[^{}]*\})*)\}", re.S)
+    def extract(text):
+        result = []
+        for match in blocks.finditer(text):
+            selector, declarations = match.group(1).strip(), match.group(2)
+            if selector in selectors:
+                result.append(selectors[selector] + "{" + declarations + "}")
+            elif selector.startswith("@media"):
+                nested = extract(declarations)
+                if nested:
+                    result.append(selector + "{" + nested + "}")
+            elif selector == "@keyframes mka-emblem-glow":
+                result.append(match.group(0).strip())
+        return "\n".join(result)
+    scoped = extract(css)
+    if frame + "{" not in scoped or image + "{" not in scoped:
+        raise ValueError("Homepage animated logo styles could not be found")
+    # Neutralize any old lab-specific image margin/object limits, but leave
+    # all non-logo lab controls and header layout rules untouched.
+    return scoped + "\n" + image + "{margin:0;display:block;max-height:none;}"
+
+
+def standardize_lab_logo(source, home, shared_css):
+    """Use the homepage's exact animated emblem on every branded lab header."""
+    found = re.search(r'<span class="nav-logo-frame">.*?</span>', home, re.S)
+    if not found:
+        raise ValueError("Homepage animated logo markup could not be found")
+    frame = found.group(0).replace('class="nav-logo-frame"', 'class="mka-lab-logo-frame"', 1)
+    # All generated lab pages live at labs/<module>/<filename>.
+    frame = re.sub(r'((?:src|srcset)=")assets/', r'\1../../assets/', frame)
+    # Replace a single branded image/picture (and any old glow container).
+    # Do not touch liquid backgrounds, watermarks, or simulation assets.
+    candidates = re.compile(
+        r'<div\b[^>]*class=["\']logo-glow["\'][^>]*>\s*<picture\b[^>]*>.*?</picture>\s*</div>'
+        r'|<picture\b[^>]*>.*?</picture>|<img\b[^>]*>', re.I | re.S)
+    changed = False
+    def replace_header(match):
+        nonlocal changed
+        header = match.group(0)
+        for candidate in candidates.finditer(header):
+            chunk = candidate.group(0)
+            if not re.search(
+                r'(?:assets/(?:lab-logo|animated-logo[^"\']*)\.webp|alt=["\'][^"\']*(?:Prof\. MKA Research Group|Research group)\s+(?:animated\s+)?logo)',
+                chunk, re.I):
+                continue
+            if "watermark" in chunk.lower() and not re.search(r'<img\b[^>]*\balt=["\'][^"\']*logo', chunk, re.I):
+                continue
+            changed = True
+            return header[:candidate.start()] + frame + header[candidate.end():]
+        return header
+    source = re.sub(r'<header\b[^>]*>.*?</header>', replace_header, source, count=1, flags=re.I | re.S)
+    if changed:
+        source = add_style(source, "mka-unified-lab-logo", homepage_logo_styles(shared_css))
+    return source
+
+
 def publish_lab(site,module,lab,index):
     source=clean_lab_head(lab["source"])
+    source=standardize_lab_logo(source, (site/"index.html").read_text(encoding="utf-8"), (site/"style.css").read_text(encoding="utf-8"))
     path=lab["url"]; name=lab["name"]; summary=lab["description"]
     desc=summary if len(summary)<=160 else summary[:157].rsplit(" ",1)[0]+"…"
     title=f"{name} | {module['code']} Virtual Lab | Prof. MKA"
