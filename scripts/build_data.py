@@ -78,6 +78,385 @@ def transform(tables):
     result["Ranked Members"]=ranked
     result["Unranked Members"]=[v for k,v in unranked.items() if k not in ranked_names]
     return result
+# SEO: prerender the same public Excel records, and regenerate metadata every deploy.
+from html import escape as _esc
+from urllib.parse import quote, urlsplit
+from collections import defaultdict
+import hashlib
+import subprocess
+
+SITE_URL = "https://drmaythem.github.io/prof-mka-research-group/"
+GOOGLE_VERIFICATION = "tSZBSVHb9WwxdAt0XkVOGc3eCb62yVtlh326M2GL5WY"
+GROUP_NAME = "Prof. MKA Research Group"
+PAGE_SEO = {
+ "index": ("Prof. MKA Research Group | AI & Computing Research in Malaysia",
+  "Meet Prof. MKA Research Group, led by Dr. Maythem Kamal Abbas Al-Adilee at APU, Malaysia. Explore AI research, publications, awards and collaborations.",
+  "Home", "WebPage"),
+ "leader": ("Maythem Kamal Abbas Al-Adilee | Prof. MKA Research Group",
+  "Academic profile of Dr. Maythem K. Abbas Al-Adilee: APU Assistant Professor, artificial intelligence, machine learning, IoT, research and supervision.",
+  "Research leader", "ProfilePage"),
+ "research": ("AI, Machine Learning & IoT Research | Prof. MKA Research Group",
+  "Explore artificial intelligence, machine learning, IoT, data analytics, intelligent control, cybersecurity and interdisciplinary APU-related research projects.",
+  "Research", "CollectionPage"),
+ "publications": ("Research Publications | Maythem K. Abbas & Prof. MKA Research Group",
+  "Browse publications by Dr. Maythem K. Abbas Al-Adilee and Prof. MKA Research Group, including AI, machine learning, IoT and intelligent systems research.",
+  "Publications", "CollectionPage"),
+ "achievements": ("Research Awards & Innovation Achievements | Prof. MKA Research Group",
+  "Discover research awards, gold, silver and bronze medals, best project awards and innovation recognitions from Prof. MKA Research Group.",
+  "Achievements", "CollectionPage"),
+ "members": ("Researchers, Members & Academic Mentorship | Prof. MKA Research Group",
+  "Meet the researchers, student innovators and ranked members of Prof. MKA Research Group, supporting academic research and publication in Malaysia.",
+  "Members", "CollectionPage"),
+ "collaborations": ("International Research Collaborations | Prof. MKA Research Group",
+  "Discover Prof. MKA Research Group's international academic collaborators, institutions and research networks across countries.",
+  "Collaborations", "CollectionPage"),
+ "contact": ("Contact Prof. MKA Research Group | Research Collaboration & APU",
+  "Connect with Dr. Maythem Kamal Abbas Al-Adilee and Prof. MKA Research Group for AI research, innovation, academic collaboration and postgraduate research.",
+  "Contact", "ContactPage"),
+}
+def E(v): return _esc(str(v if v is not None else ""), quote=True)
+def fmt(v): return str(v if v is not None else "").strip()
+def valid_url(v):
+    v=fmt(v)
+    try:parsed=urlsplit(v)
+    except ValueError:return ""
+    return v if parsed.scheme in ("https","http") and parsed.netloc else ""
+def safe_image(v):
+    v=fmt(v).replace("\\","/").removeprefix("./").removeprefix("site/")
+    if not v.startswith("assets/") or not re.search(r"\.(webp|png|jpe?g|gif|avif)$",v,re.I): return ""
+    if any(x in ("",".","..") for x in v.split("/")) or re.search(r"[?#:%]",v):return ""
+    p=ROOT/"site"/v
+    if not p.is_file():return ""
+    return quote(v,safe="/")
+def link_html(label,url,cls=""):
+    url=valid_url(url)
+    return f'<a class="{E(cls)}" href="{E(url)}" target="_blank" rel="noopener noreferrer">{E(label)}</a>' if url else ""
+def img_html(path,alt,cls=""):
+    src=safe_image(path)
+    return f'<img class="{E(cls)}" src="{E(src)}" alt="{E(alt)}" loading="lazy" decoding="async">' if src else ""
+def meta_html(*items):
+    out=[]
+    for i,item in enumerate(items):
+        if not fmt(item):continue
+        css="tag status-"+str(item).lower() if item in ("Published","Ongoing","Completed") else "tag" if i==0 else ""
+        out.append(f'<span class="{E(css)}">{E(item)}</span>')
+    return '<div class="meta">'+''.join(out)+'</div>'
+def scope_label(x): return "Research group" if x.get("Scope")=="Group" else "Research leader"
+def year_order(x):return int(x.get("Year") or 0)
+def canonical(page):return SITE_URL if page=="index" else SITE_URL+page+".html"
+def person_schema(profile):
+    name="Maythem Kamal Abbas Al-Adilee"
+    person={"@type":"Person","@id":SITE_URL+"leader.html#person","name":name,
+      "alternateName":["Maythem K. Abbas","Maythem K. Abbas Al-Adilee",fmt(profile.get("Name"))],
+      "url":SITE_URL+"leader.html","jobTitle":fmt(profile.get("Position")),"description":fmt(profile.get("Biography")),
+      "affiliation":{"@type":"CollegeOrUniversity","name":"Asia Pacific University of Technology and Innovation (APU)","url":"https://www.apu.edu.my/"}}
+    if safe_image(profile.get("Portrait")):person["image"]=SITE_URL+safe_image(profile["Portrait"])
+    profiles=[valid_url(profile.get(k)) for k in ("Professional Profile","Google Scholar","ORCID")];profiles=[i for i in profiles if i]
+    if profiles:person["sameAs"]=profiles
+    return person
+def group_schema(d):
+    return {"@type":"Organization","@id":SITE_URL+"#research-group","name":GROUP_NAME,
+      "alternateName":["Prof. MKA","MKA Research Group"],"url":SITE_URL,"logo":SITE_URL+"assets/logo.webp",
+      "description":fmt(d["Profile"].get("Group Introduction")),
+      "member":{"@id":SITE_URL+"leader.html#person"},
+      "knowsAbout":[x["Area"] for x in d["Research Areas"] if x.get("Area")]}
+def structured(page,d):
+    title,desc,label,kind=PAGE_SEO[page];url=canonical(page)
+    web={"@type":"WebSite","@id":SITE_URL+"#website","url":SITE_URL,"name":GROUP_NAME,"alternateName":"Prof. MKA","inLanguage":"en","publisher":{"@id":SITE_URL+"#research-group"}}
+    doc={"@type":kind,"@id":url+"#webpage","name":title,"description":desc,"url":url,"inLanguage":"en","isPartOf":{"@id":SITE_URL+"#website"},"about":{"@id":SITE_URL+"#research-group"}}
+    graph=[web,group_schema(d),person_schema(d["Profile"]),doc]
+    if page=="leader":doc["mainEntity"]={"@id":SITE_URL+"leader.html#person"}
+    if page!="index":
+        doc["breadcrumb"]={"@id":url+"#breadcrumb"}
+        graph.append({"@type":"BreadcrumbList","@id":url+"#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":SITE_URL},{"@type":"ListItem","position":2,"name":label,"item":url}]})
+    if page=="publications":
+        items=[]
+        for i,x in enumerate(sorted(d["Publications"],key=year_order,reverse=True),1):
+            item={"@type":"ScholarlyArticle","name":fmt(x.get("Title"))}
+            doi=fmt(x.get("DOI"))
+            if doi and re.match(r"^10\.\d{4,9}/\S+$",doi):item["url"]="https://doi.org/"+doi
+            items.append({"@type":"ListItem","position":i,"item":item})
+        doc["mainEntity"]={"@type":"ItemList","itemListElement":items,"numberOfItems":len(items)}
+    return json.dumps({"@context":"https://schema.org","@graph":graph},ensure_ascii=False,separators=(",",":")).replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
+def set_inner(src, id_, body):
+    # The archive has empty element placeholders. Mark generated fragments so an
+    # already-built local copy can be rebuilt safely without duplicates.
+    start=f"<!-- seo-data:{id_} -->";end=f"<!-- /seo-data:{id_} -->";wrapped=start+body+end
+    pattern=re.escape(start)+r".*?"+re.escape(end)
+    if re.search(pattern,src,re.S):return re.sub(pattern,lambda m:wrapped,src,count=1,flags=re.S)
+    pattern=r'(<([a-zA-Z][\w-]*)\b[^>]*\bid="'+re.escape(id_)+r'"[^>]*>)([^<]*)(</\2>)'
+    return re.sub(pattern,lambda m:m.group(1)+wrapped+m.group(4),src,count=1,flags=re.S)
+def remove_hidden(src,id_):
+    return re.sub(r'(<[^>]*\bid="'+re.escape(id_)+r'"[^>]*?)\s+hidden(?=\s|>)',r'\1',src,count=1)
+def add_hidden(src,id_):
+    return re.sub(r'(<[^>]*\bid="'+re.escape(id_)+r'"[^>]*)(>)',lambda m:m.group(0) if re.search(r"\bhidden\b",m.group(1)) else m.group(1)+" hidden"+m.group(2),src,count=1)
+def list_html(rows,fn):return "".join(fn(x) for x in rows) if rows else '<p class="empty">No recorded entries.</p>'
+def profile_links(p):
+    links=[link_html(label,p.get(key),"doi") for key,label in (("Professional Profile","LinkedIn academic profile"),("Google Scholar","Google Scholar publications"),("ORCID","ORCID research profile"))]
+    email=fmt(p.get("Academic Email"))
+    if re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+",email):links.append(f'<a href="mailto:{E(email)}">Academic email</a>')
+    return "".join(links)
+def award_finish(x):
+    t=(fmt(x.get("Title"))+" "+fmt(x.get("Description"))).casefold()
+    for color in ("gold","silver","bronze"):
+        if re.search(r"\b"+color+r"\s+(?:medal|award|prize)",t):return color
+    for pat,color in [(r"\b(?:2nd|second)[\s-]+runner[\s-]*up\b","bronze"),(r"\brunner[\s-]*up\b","silver"),(r"\b(?:1st|first)[\s-]+(?:prize|place|position)\b","gold"),(r"\b(?:2nd|second)[\s-]+(?:prize|place|position)\b","silver"),(r"\b(?:3rd|third)[\s-]+(?:prize|place|position)\b","bronze")]:
+        if re.search(pat,t):return color
+    return "diamond" if re.search(r"\b(?:best|special|champion|excellence|outstanding|distinguished|inspiring speaker|diamond|platinum|pearl award)\b",t) else "pearl"
+def card_award(x):
+    return f'<article class="award" data-award-finish="{award_finish(x)}">'+img_html(x.get("Image"),x["Title"])+meta_html(x.get("Year"),scope_label(x))+f'<h2>{E(x["Title"])}</h2>'+ (f'<p>{E(x["Description"])}</p>' if x.get("Description") else "")+'</article>'
+def card_pub(x):
+    doi=fmt(x.get("DOI"));lnk=link_html("DOI / publisher ↗","https://doi.org/"+doi,"doi") if re.match(r"^10\.\d{4,9}/\S+$",doi) else ""
+    return f'<article class="publication"><div class="pub-year">{E(x.get("Year") or "—")}</div><div>'+meta_html("Published",x.get("Type"),x.get("Indexing"),scope_label(x))+f'<h2>{E(x["Title"])}</h2><p class="citation">{E(x.get("Citation"))}</p>'+lnk+(f'<p class="note">{E(x["Note"])}</p>' if x.get("Note") else "")+'</div></article>'
+def card_project(x):
+    return '<article class="project">'+meta_html(x.get("Status"),x.get("Year"),scope_label(x))+f'<h3>{E(x["Title"])}</h3><p>{E(x.get("Description"))}</p>'+link_html("Project details ↗",x.get("Link"),"doi")+'</article>'
+def initials(name):return "".join(x[0].upper() for x in fmt(name).split()[:2])
+def rankings_html(d):
+    people={}
+    ranked=defaultdict(set)
+    for x in d["Members"]:
+        key=normalize(x["Name"])
+        if key not in people:people[key]=x.copy()
+        else:
+            for f in ("Expertise","Role","Image","Link"):
+                if not people[key].get(f) and x.get(f):people[key][f]=x[f]
+    for x in d["Ranked Members"]:ranked[normalize(x["Name"])].add(x["Ranking"])
+    members=sorted(people.values(),key=lambda x:normalize(x["Name"]))
+    def card(x,c=None):
+        name=x["Name"];wm=img_html(c.get("Logo"),"","member-category-watermark") if c else ""
+        return '<article class="rank-member'+(' with-category-watermark' if wm else '')+'">'+wm+'<div class="member-avatar"><span class="avatar-initials" aria-hidden="true">'+E(initials(name))+'</span>'+img_html(x.get("Image"),name+" — Prof. MKA Research Group member","member-photo")+'</div><div class="member-details"><h4>'+E(name)+'</h4>'+(''.join(f'<p class="member-{key.lower()}">{E(x[key])}</p>' for key in ("Role","Expertise") if x.get(key)))+link_html("Academic profile ↗",x.get("Link"),"member-profile")+'</div></article>'
+    result=[]
+    for kind in dict.fromkeys(c["Category Type"] for c in d["Ranking Categories"]):
+        cats=[(c,[x for x in members if c["Category"] in ranked[normalize(x["Name"])]]) for c in d["Ranking Categories"] if c["Category Type"]==kind]
+        cats.sort(key=lambda t:(not bool(t[1]),t[0]["Order"]))
+        label={"Researcher Rank":"Researcher ranks","Special Recognition":"Special recognition categories"}.get(kind,kind)
+        sections=[]
+        for c,people_list in cats:
+            img=img_html(c.get("Logo"),c["Category"]+" badge","rank-section-badge")
+            head=f'<div class="rank-section-header">{img}<div class="rank-section-caption"><h3>{E(c["Category"])}</h3><p class="rank-count">{len(people_list)} member'+('s' if len(people_list)!=1 else '')+'</p></div></div>'
+            sections.append('<article class="rank-section '+('has-members' if people_list else 'empty-rank')+'">'+head+('<div class="rank-member-list">'+''.join(card(x,c) for x in people_list)+'</div>' if people_list else '')+'</article>')
+        result.append('<section class="rank-group"><h2>'+E(label)+'</h2><div class="rank-sections">'+''.join(sections)+'</div></section>')
+    pending=[x for x in members if not ranked[normalize(x["Name"])]]
+    if pending:result.append('<section class="rank-group"><h2>Awaiting ranking</h2><div class="rank-member-list pending-member-list">'+''.join(card(x) for x in pending)+'</div></section>')
+    return "".join(result),len(members)
+def country_name(v):return fmt(v).split(",")[-1].strip()
+def collaborator_html(x):
+    name=x["Collaborator"];inst=x["Institution"];country=country_name(x.get("Country")) or "Country not specified"
+    return '<article class="collaborator-card"><div class="collaborator-card-head"><span class="collaborator-avatar" aria-hidden="true">'+E(initials(name))+'</span><div class="collaborator-identity"><h3>'+E(name)+'</h3><p class="collaborator-institution">'+E(inst)+'</p></div></div><div class="collaborator-info"><span class="collaborator-country">'+E(country)+'</span></div>'+ (f'<p class="collaborator-description">{E(x["Description"])}</p>' if x.get("Description") else "")+link_html("Reference ↗",x.get("Link"),"collaborator-link")+'</article>'
+def optimize_animated_logo(site, size=720, filename="animated-logo-seo.webp"):
+    """Keep the uploaded GIF untouched; create a much smaller animated derivative."""
+    original=site/"assets"/"animated-logo.gif"
+    target=site/"assets"/filename
+    if not original.is_file():return False
+    if target.is_file() and target.stat().st_mtime>=original.stat().st_mtime and target.stat().st_size<original.stat().st_size:return True
+    temp=target.with_name(target.stem+".tmp.webp")
+    try:
+        try:
+            from PIL import Image, ImageSequence
+            with Image.open(original) as source:
+                frames=[];durations=[]
+                for frame in ImageSequence.Iterator(source):
+                    rgba=frame.convert("RGBA");rgba.thumbnail((size,size),Image.Resampling.LANCZOS)
+                    frames.append(rgba);durations.append(max(10,frame.info.get("duration",50)))
+                if len(frames)<2:return False
+                frames[0].save(temp,format="WEBP",save_all=True,append_images=frames[1:],duration=durations,loop=source.info.get("loop",0),quality=80,method=4)
+        except ImportError:
+            ffmpeg=shutil.which("ffmpeg")
+            if not ffmpeg:return False
+            subprocess.run([ffmpeg,"-v","error","-y","-i",str(original),"-vf",f"scale={size}:-1:flags=lanczos","-c:v","libwebp_anim","-quality","80","-compression_level","4","-loop","0",str(temp)],check=True,timeout=180)
+        if temp.is_file() and 0<temp.stat().st_size<original.stat().st_size:
+            temp.replace(target);print("Optimized animation:",original.stat().st_size,"->",target.stat().st_size,"bytes");return True
+    except Exception as ex:print("Optional logo optimization skipped:",str(ex))
+    finally:
+        if temp.exists():temp.unlink()
+    return False
+
+def add_section_body(s,id_,body):
+    s=set_inner(s,id_,body)
+    # Remove pre-rendered text only from the cloned JS template before browsers
+    # replace a listing; the HTML still has accessible content if JS fails.
+    if f"<!-- seo-data:{id_} -->" in s:
+        s=re.sub(r'(<[\w-]+\b[^>]*\bid="'+re.escape(id_)+r'"[^>]*)(>)',lambda m:m.group(0) if "data-seo-static" in m.group(1) else m.group(1)+' data-seo-static=""'+m.group(2),s,count=1)
+    return s
+def section_heading(s, anchor, heading):
+    marker=f'<!-- seo-heading:{anchor} -->'
+    pattern=re.escape(marker)+r".*?"+re.escape(f'<!-- /seo-heading:{anchor} -->')
+    block=marker+f'<h2 class="seo-section-heading">{E(heading)}</h2>'+f'<!-- /seo-heading:{anchor} -->'
+    if re.search(pattern,s,re.S):return re.sub(pattern,lambda _:block,s,count=1,flags=re.S)
+    return re.sub(r'(<[\w-]+\b[^>]*\bid="'+re.escape(anchor)+r'"[^>]*>)',lambda m:block+m.group(1),s,count=1)
+def seo_related(page):
+    pairs={
+      "index":[("leader","Dr. Maythem Kamal Abbas Al-Adilee’s academic profile"),("research","Artificial intelligence and computing research")],
+      "leader":[("publications","Research publications by Maythem K. Abbas and collaborators"),("research","Research expertise and projects"),("contact","Contact the research leader")],
+      "research":[("publications","Explore AI and computing research publications"),("collaborations","International research collaborators"),("contact","Discuss research collaboration")],
+      "publications":[("research","Research areas and current projects"),("leader","Research leader profile"),("collaborations","International co-authors and collaborators")],
+      "achievements":[("research","Explore the research projects"),("members","Meet the researchers behind the work"),("publications","Academic publications")],
+      "members":[("leader","Research leadership and mentorship"),("research","Current research projects"),("achievements","Awards and innovation achievements")],
+      "collaborations":[("publications","Research publications and co-authorship"),("research","Areas for academic collaboration"),("contact","Contact the research group")],
+      "contact":[("leader","Research leader's academic profile"),("research","Artificial intelligence research areas"),("collaborations","International research collaborators")]
+    }
+    return '<nav class="shell seo-related" aria-label="Related research pages"><h2>Explore more</h2><ul>'+''.join(f'<li><a href="{url}.html">{E(label)}</a></li>' for url,label in pairs[page])+'</ul></nav>'
+def render_static(page,s,d,animated,nav_animation):
+    p=d["Profile"]
+    def fill(key,value):
+        nonlocal s
+        s=add_section_body(s,key,str(value))
+    if page=="index":
+        s=re.sub(r'<h1>Shaping Future<br\s*/?><span>Researchers\.</span></h1>', '<h1>Prof. MKA<br><span>Research Group</span></h1><p class="seo-vision">Shaping Future Researchers.</p>',s,count=1)
+        old="Prof. MKA Research Group is an academic research and publication group dedicated to developing capable researchers through research mentorship, scholarly publishing, innovation and collaboration."
+        intro="Prof. MKA Research Group is an academic research and publication group led by Dr. Maythem Kamal Abbas Al-Adilee, an Assistant Professor at Asia Pacific University of Technology and Innovation (APU), Malaysia. We develop future researchers through artificial intelligence (AI), machine learning, computing, research mentorship, scholarly publishing and collaboration."
+        s=s.replace(old,E(intro),1)
+        fill("pubCount",len(d["Publications"]));fill("projectCount",len(d["Projects"]));fill("awardCount",len(d["Achievements"]))
+        fill("memberCount",len({normalize(x["Name"]) for x in d["Ranked Members"]}))
+    if page in ("leader","contact"):
+        pos=", ".join(fmt(p.get(k)) for k in ("Position","Institution") if fmt(p.get(k)))
+        if page=="leader":
+            s=re.sub(r'<h1>Meet the research leader\.</h1>','<h1>Dr. Maythem Kamal Abbas Al-Adilee</h1>',s,count=1)
+            s=s.replace('<h3 id="leaderName">','<h2 id="leaderName">').replace('</h3><p class="role" id="position">','</h2><p class="role" id="position">')
+            s=s.replace("<h4>Education</h4>","<h3>Education</h3>").replace("<h4>Professional memberships</h4>","<h3>Professional memberships</h3>")
+            fill("leaderName",E(p.get("Name")));fill("position",E(pos));fill("biography",E(p.get("Biography")))
+            for id_,key in [("education","Education"),("memberships","Memberships")]:
+                fill(id_,''.join(f'<li>{E(v.strip())}</li>' for v in fmt(p.get(key)).split(";") if v.strip()))
+            fill("profileLinks",profile_links(p))
+            s=s.replace('alt="Research leader portrait"','alt="Portrait of Dr. Maythem Kamal Abbas Al-Adilee, research leader at APU"')
+        else:
+            s=s.replace("<h1>Let's discuss research.</h1>","<h1>Contact Prof. MKA Research Group</h1>")
+            fill("contactName",E(p.get("Name")));fill("contactPosition",E(pos));fill("contactLinks",profile_links(p))
+            s=s.replace('alt="Research leader"','alt="Dr. Maythem Kamal Abbas Al-Adilee, research group leader"')
+    if page=="research":
+        s=s.replace("<h1>Research areas &amp; projects.</h1>","<h1>AI, computing &amp; interdisciplinary research</h1>")
+        s=s.replace("Research areas and interdisciplinary projects drawn from the academic record.","Explore artificial intelligence (AI), machine learning, data analytics, IoT, cybersecurity, automation and applied computing research at Prof. MKA Research Group.")
+        s=section_heading(s,"areaList","Research areas")
+        s=s.replace("<h3>Research projects</h3>","<h2>Research projects</h2>").replace("<h3>Research grants</h3>","<h2>Research grants</h2>")
+        fill("areaList",list_html(d["Research Areas"],lambda x:'<article class="area"><h3>'+E(x["Area"])+'</h3><p>'+E(x.get("Description"))+'</p></article>'))
+        projects=sorted(d["Projects"],key=lambda x:(x.get("Status")=="Ongoing",year_order(x)),reverse=True)
+        fill("projectList",list_html(projects,card_project));s=add_hidden(s,"moreProjects")
+        if d["Grants"]:
+            s=remove_hidden(s,"grantsSection")
+            fill("grantList",list_html(d["Grants"],lambda x:'<article>'+meta_html(x.get("Status"),x.get("Year"),x.get("Funder"))+'<h3>'+E(x["Title"])+'</h3><p>'+E(x.get("Description"))+'</p>'+link_html("Grant details ↗",x.get("Link"),"doi")+'</article>'))
+    if page=="publications":
+        s=s.replace("<h1>Selected publications.</h1>","<h1>Research publications</h1>")
+        s=s.replace("Explore the leader's publication record and research group contributions. Indexing information is reported as recorded in the workbook.","Explore research publications by Maythem K. Abbas Al-Adilee and Prof. MKA Research Group in artificial intelligence, machine learning, healthcare IoT, data analytics and intelligent systems. Publication indexing is reported as recorded in the workbook.")
+        s=section_heading(s,"pubList","Publication bibliography")
+        pubs=sorted(d["Publications"],key=year_order,reverse=True)
+        fill("pubList",list_html(pubs,lambda x:card_pub(x).replace("<h2>","<h3>").replace("</h2>","</h3>")))
+        fill("pubResult",str(len(pubs))+" publications");s=add_hidden(s,"morePubs")
+    if page=="achievements":
+        s=s.replace("<h1>Research achievements.</h1>","<h1>Research awards &amp; innovation achievements</h1>")
+        s=section_heading(s,"awardList","Awards and recognitions")
+        awards=sorted(d["Achievements"],key=year_order,reverse=True)
+        fill("awardList",list_html(awards,lambda x:card_award(x).replace("<h2>","<h3>").replace("</h2>","</h3>")))
+        fill("awardResult",str(len(awards))+" recorded recognitions");s=add_hidden(s,"moreAwards")
+        if d["News"]:
+            s=remove_hidden(s,"newsSection")
+            fill("newsList",list_html(d["News"],lambda x:'<article class="award light-award">'+img_html(x.get("Image"),x["Headline"])+meta_html(x.get("Year"))+'<h3>'+E(x["Headline"])+'</h3><p>'+E(x.get("Description"))+'</p>'+link_html("Read more ↗",x.get("Link"),"doi")+'</article>'))
+    if page=="members":
+        s=s.replace("<h1>Group members &amp; ranks.</h1>","<h1>Research group members &amp; ranks</h1>")
+        cards,count=rankings_html(d)
+        fill("rankDirectory",cards);fill("rankMemberCount",count)
+        if d["Supervision"]:
+            s=remove_hidden(s,"supervisionSection")
+            fill("supervisionList",list_html(d["Supervision"],lambda x:'<article>'+meta_html(x.get("Programme"),x.get("Year"),x.get("Status"))+'<h3>'+E(x["Student"])+'</h3><p>'+E(x.get("Research Title"))+'</p>'+link_html("Details ↗",x.get("Link"),"doi")+'</article>'))
+    if page=="collaborations":
+        s=s.replace("<h1>Global collaborations.</h1>","<h1>International research collaborations</h1>")
+        affiliations=d["Collaborations"];countries=defaultdict(set);seen=set();rows=[]
+        for x in sorted(affiliations,key=lambda x:normalize(x["Collaborator"])):
+            name=country_name(x.get("Country"));key=(normalize(x["Collaborator"]),normalize(x["Institution"]),normalize(name))
+            if name:countries[name].add(key[0])
+            if key not in seen:seen.add(key);rows.append(x)
+        fill("collaboratorCount",len({normalize(x["Collaborator"]) for x in affiliations}))
+        fill("institutionCount",len({normalize(x["Institution"]) for x in affiliations}))
+        fill("countryCount",len(countries));fill("collaborationList",list_html(rows,collaborator_html))
+        fill("mapCountries",''.join(f'<span class="map-chip">{E(c)} · {len(n)}</span>' for c,n in sorted(countries.items())))
+        s=s.replace("Loading world map…","World map loads when JavaScript is enabled. Country affiliations are listed below.")
+    s=re.sub(r'(<img\b[^>]*\bclass="[^"]*nav-animated-logo[^"]*"[^>]*\bsrc=")assets/animated-logo(?:-seo|-nav)?\.(?:gif|webp)(?:\?[^"]*)?(")',lambda m:m.group(1)+("assets/animated-logo-nav.webp" if nav_animation else "assets/animated-logo-seo.webp" if animated else "assets/animated-logo.gif")+m.group(2),s)
+    s=re.sub(r'(<img\b[^>]*\bclass="[^"]*home-animated-logo[^"]*"[^>]*\bsrc=")assets/animated-logo(?:-seo|-nav)?\.(?:gif|webp)(?:\?[^"]*)?(")',lambda m:m.group(1)+("assets/animated-logo-seo.webp" if animated else "assets/animated-logo.gif")+m.group(2),s)
+    # Keep decorative header and watermark ALT empty when the adjacent text already
+    # names the image. All meaningful photos and award images have specific ALT.
+    s=s.replace('alt="Animated Prof. MKA Research Group logo"','alt="Animated logo of the Prof. MKA Research Group"')
+    s=s.replace('<noscript><p class="error">Please enable JavaScript to display the research records.</p></noscript>','<noscript><p class="seo-noscript">The published research records are available above. Enable JavaScript to use search, filters, theme switching and interactive maps.</p></noscript>')
+    s=re.sub(r'<!-- seo-related -->.*?<!-- /seo-related -->','',s,flags=re.S)
+    s=s.replace("</main>",'<!-- seo-related -->'+seo_related(page)+'<!-- /seo-related --></main>',1)
+    return s
+def apply_seo(d):
+    site=ROOT/"site";animated=optimize_animated_logo(site);nav_animation=optimize_animated_logo(site,240,"animated-logo-nav.webp")
+    for page,(title,desc,label,kind) in PAGE_SEO.items():
+        path=site/(page+".html");s=path.read_text(encoding="utf-8")
+        s=re.sub(r'<!-- mka-seo-head -->.*?<!-- /mka-seo-head -->\s*','',s,flags=re.S)
+        s=re.sub(r'<meta\s+name="description"\s+content="[^"]*"\s*/?>\s*','',s,flags=re.I)
+        s=re.sub(r'<title>[^<]*</title>',f'<title>{E(title)}</title>',s,count=1)
+        url=canonical(page);image=SITE_URL+("assets/portrait.webp" if page=="leader" else "assets/logo.webp")
+        head=[f'<meta name="description" content="{E(desc)}">',f'<link rel="canonical" href="{E(url)}">',
+              '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">',
+              f'<meta property="og:type" content="{"profile" if page=="leader" else "website"}">',
+              f'<meta property="og:site_name" content="{E(GROUP_NAME)}">',
+              f'<meta property="og:title" content="{E(title)}">',f'<meta property="og:description" content="{E(desc)}">',
+              f'<meta property="og:url" content="{E(url)}">',f'<meta property="og:image" content="{E(image)}">',
+              f'<meta property="og:image:alt" content="{E("Dr. Maythem Kamal Abbas Al-Adilee" if page=="leader" else GROUP_NAME+" logo")}">',
+              '<meta name="twitter:card" content="summary_large_image">',f'<meta name="twitter:title" content="{E(title)}">',
+              f'<meta name="twitter:description" content="{E(desc)}">',f'<meta name="twitter:image" content="{E(image)}">',
+              '<script type="application/ld+json">'+structured(page,d)+'</script>']
+        if page=="index":head.append(f'<meta name="google-site-verification" content="{E(GOOGLE_VERIFICATION)}">')
+        s=s.replace("</head>","\n<!-- mka-seo-head -->\n"+"\n".join(head)+"\n<!-- /mka-seo-head -->\n</head>",1)
+        s=render_static(page,s,d,animated,nav_animation)
+        s=re.sub(r'(<(?:script|link)\b[^>]*(?:src|href)="(?:style\.css|main\.js|workbook\.js|data/records\.js))\?[^"]*(")',r'\1?v=seo-20261231\2',s)
+        # Google verification is from this specific URL-prefix property's owner.
+        path.write_text(s,encoding="utf-8")
+    js_path=site/"main.js";js=js_path.read_text(encoding="utf-8")
+    anchor='const mainTemplate=document.querySelector("main").cloneNode(true);'
+    if 'mainTemplate.querySelectorAll("[data-seo-static]")' not in js and anchor in js:
+        js=js.replace(anchor,anchor+'\n// Leave the crawlable HTML intact until data is ready, but clear generated placeholders from the clone.\nmainTemplate.querySelectorAll("[data-seo-static]").forEach(node=>node.replaceChildren());',1)
+    # All records are initially accessible to readers and crawlers; the existing
+    # search, year/scope/status filters remain fully functional for long lists.
+    for limit in ("projectLimit","pubLimit","awardLimit"):
+        js=re.sub(r'\b'+limit+r'=(?:6|8)(?!\d)',limit+'=Infinity',js)
+    js=js.replace("e('h4','',x.Title);if(x.Description)", "e('h3','',x.Title);if(x.Description)")
+    js=js.replace("c.append(e('h4','',x.Title));if(x.Description)", "c.append(e('h3','',x.Title));if(x.Description)")
+    js=js.replace("c.append(e('h4','',x.Title),e('p','',x.Description))","c.append(e('h3','',x.Title),e('p','',x.Description))")
+    js=js.replace("c.append(e('h4','',x.Student),e('p','',x['Research Title']))","c.append(e('h3','',x.Student),e('p','',x['Research Title']))")
+    js=js.replace("photo.alt=m.Name;photo.loading='lazy';","photo.alt=m.Name+' — Prof. MKA Research Group member';photo.loading='lazy';photo.decoding='async';")
+    js=js.replace("x.loading='lazy';parent.append(x)","x.loading='lazy';x.decoding='async';parent.append(x)")
+    js=js.replace("const fallbackSources=['assets/animated-logo.png','assets/logo.webp'];","const fallbackSources=['assets/animated-logo.gif','assets/animated-logo.png','assets/logo.webp'].filter(path=>!logo.src.endsWith('/'+path));")
+    if "bar.setAttribute('data-nosnippet','')" not in js:js=js.replace("bar.setAttribute('role','status');","bar.setAttribute('role','status');bar.setAttribute('data-nosnippet','');")
+    js=js.replace("bar.hidden=mode==='live'&&document.body.dataset.page!=='members';","bar.hidden=(mode==='live'||mode==='published')&&document.body.dataset.page!=='members';")
+    if "mode==='live'||mode==='loaded'||mode==='published'" not in js:js=js.replace("mode==='live'||mode==='loaded'","mode==='live'||mode==='loaded'||mode==='published'")
+    js=js.replace("const message=mode==='live'?", "const message=mode==='published'?'Latest published Research_Group.xlsx snapshot — regenerated on each GitHub deployment.':mode==='live'?")
+    js_path.write_text(js,encoding="utf-8")
+    wb=site/"workbook.js";w=wb.read_text(encoding="utf-8")
+    if "mode:'published'" not in w:
+        w=w.replace("async function loadCurrent(){","async function loadCurrent(){\n // GitHub Actions generates this public snapshot from the same Excel workbook at deployment.\n if(location.hostname==='drmaythem.github.io' && location.pathname.startsWith('/prof-mka-research-group/') && window.MKA_DATA)return {data:window.MKA_DATA,mode:'published'};",1)
+    wb.write_text(w,encoding="utf-8")
+    css=site/"style.css";c=css.read_text(encoding="utf-8")
+    c=re.sub(r'/\* mka-seo-css \*/.*?/\* /mka-seo-css \*/\s*','',c,flags=re.S)
+    c+='''\n/* mka-seo-css */
+.seo-related{padding:20px 0 30px;border-top:1px solid var(--border);margin-top:20px}
+.seo-related h2,.seo-section-heading{font-size:clamp(20px,2.1vw,26px);margin:0 0 12px}
+.seo-related ul{display:flex;flex-wrap:wrap;gap:8px 22px;padding:0;list-style:none;margin:0}
+.seo-related a{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.seo-vision{color:#a9edf2!important;font-weight:750;font-size:clamp(18px,2.7vw,27px)!important;line-height:1.3;margin:12px 0 9px!important}
+.seo-noscript{padding:10px 20px;color:var(--muted)}
+.leader-body h2#leaderName{font-size:28px;line-height:1.25;margin:0 0 8px}
+.project h3{margin:3px 0;font-size:16px;line-height:1.42}
+.seo-section-heading{margin-top:18px;margin-bottom:12px}
+/* /mka-seo-css */\n'''
+    css.write_text(c,encoding="utf-8")
+    # Cache keys depend on the exact built files, including each new workbook.
+    files=["style.css","main.js","workbook.js","data/records.js","assets/animated-logo-seo.webp","assets/animated-logo-nav.webp"]
+    cache={name:hashlib.sha256((site/name).read_bytes()).hexdigest()[:12] for name in files if (site/name).is_file()}
+    for page in PAGE_SEO:
+        path=site/(page+".html");content=path.read_text(encoding="utf-8")
+        for name,version in cache.items():
+            content=re.sub(r'((?:src|href)="'+re.escape(name)+r')(?:\?[^"]*)?(")',lambda m:m.group(1)+"?v="+version+m.group(2),content)
+        path.write_text(content,encoding="utf-8")
+    sitemap='<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + ''.join(f"  <url><loc>{E(canonical(p))}</loc></url>\n" for p in PAGE_SEO)+'</urlset>\n'
+    (site/"sitemap.xml").write_text(sitemap,encoding="utf-8")
+    # GitHub project pages cannot set the github.io host-level robots.txt.
+    # This file is still useful if the project is served at a custom-domain root.
+    (site/"robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: "+SITE_URL+"sitemap.xml\n",encoding="utf-8")
+    (site/".nojekyll").touch()
+    print("SEO generated: 8 canonical pages, static content, structured data, sitemap and verification tag.")
+
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--deploy',action='store_true');args=ap.parse_args()
     book=load_workbook(SOURCE,read_only=True,data_only=True)
@@ -85,6 +464,8 @@ def main():
     TARGET.parent.mkdir(parents=True,exist_ok=True)
     payload=json.dumps(result,ensure_ascii=False,indent=2).replace("\u2028","\\u2028").replace("\u2029","\\u2029")
     TARGET.write_text("window.MKA_DATA = "+payload+";\n",encoding="utf-8")
-    if args.deploy:shutil.copyfile(SOURCE,TARGET.parent/"Research_Group.xlsx")
+    if args.deploy:
+        shutil.copyfile(SOURCE,TARGET.parent/"Research_Group.xlsx")
+    apply_seo(result)
     print("Generated:",{k:len(v) for k,v in result.items()})
 if __name__=="__main__":main()
