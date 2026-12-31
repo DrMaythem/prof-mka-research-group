@@ -27,13 +27,29 @@ jobs:
 
       - run: python -m pip install -r requirements.txt
 
-      - run: python scripts/build_data.py --deploy
+      - name: Stage website and lab sources
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          stage = Path(".pages-build")
+          stage.mkdir(exist_ok=True)
+          shutil.copytree("scripts", stage / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+          shutil.copytree("data", stage / "data")
+          shutil.copytree("site", stage / "site", ignore=lambda directory, names: set(names) & {"Labs", "labs"} if Path(directory) == Path("site") else set())
+          # Accept legacy paths during migration; site/Labs takes priority.
+          for source in (Path("Labs"), Path("site/Labs")):
+              if source.is_dir():
+                  shutil.copytree(source, stage / "Labs", dirs_exist_ok=True)
+          PY
+      - run: python .pages-build/scripts/build_data.py --deploy
 
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: .pages-build/site
 
   deploy:
     environment:
