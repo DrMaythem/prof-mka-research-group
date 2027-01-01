@@ -658,6 +658,175 @@ def apply_discoverability(site):
     print(f"Discoverability improved: {len(pages)} canonical pages, contextual and sequential links, social metadata and icons.")
 
 
+# Topic-specific metadata for canonical public pages. Titles are written for
+# readers, not as a list of keywords. All editable workbook and lab files remain
+# authoritative; this pass only enhances the generated website.
+KEYWORD_PAGES = {
+    "index.html": (
+        "Prof. MKA Research Group | AI Research in Malaysia",
+        "Explore Prof. MKA Research Group, led by Dr. Maythem Kamal Abbas Al-Adilee at APU, Malaysia: AI research, publications, student mentorship and virtual labs.",
+    ),
+    "leader.html": (
+        "Maythem Kamal Abbas Al-Adilee | APU | Prof. MKA",
+        "Meet Dr. Maythem Kamal Abbas Al-Adilee (Maythem K. Abbas), Assistant Professor at Asia Pacific University (APU). Explore his research, publications and profiles.",
+    ),
+    "research.html": (
+        "Artificial Intelligence & Machine Learning Research | Prof. MKA",
+        "Explore AI, machine learning, data analytics, IoT and applied computing research projects and grants from Prof. MKA Research Group in Malaysia.",
+    ),
+    "publications.html": (
+        "Maythem K. Abbas Publications | Prof. MKA Research Group",
+        "Browse the academic publications of Dr. Maythem K. Abbas Al-Adilee and Prof. MKA Research Group, including AI, machine learning, IoT and computing research.",
+    ),
+    "achievements.html": (
+        "Research Awards & Innovation | Prof. MKA Research Group",
+        "Explore academic research awards, innovation competition medals, special awards and student achievements recorded by Prof. MKA Research Group.",
+    ),
+    "members.html": (
+        "Research Group Members & Ranks | Prof. MKA Research Group",
+        "Meet the researchers and student innovators of Prof. MKA Research Group. Explore member profiles, research interests and recognition categories.",
+    ),
+    "collaborations.html": (
+        "International Research Collaborations | Prof. MKA Research Group",
+        "Discover the international academic collaborators of Prof. MKA Research Group. Explore partner institutions, researcher profiles and the world map.",
+    ),
+    "contact.html": (
+        "Contact Dr. Maythem Abbas | Prof. MKA Research Group",
+        "Contact Dr. Maythem Kamal Abbas Al-Adilee at APU, Malaysia, to discuss academic research collaboration, student research and innovation.",
+    ),
+    "academic-excellence.html": (
+        "Computer Science Virtual Labs | Prof. MKA Academic Excellence",
+        "Explore free interactive computer science virtual labs and study materials by Prof. MKA Research Group, including Java concurrent programming.",
+    ),
+    "concurrent-programming.html": (
+        "Java Concurrent Programming Virtual Labs | Prof. MKA",
+        "Practice Java concurrency with interactive simulations of multithreading, thread join, thread states, synchronization, wait and notify, locks and semaphores.",
+    ),
+}
+# Known CCP learning objectives, also displayed as accessible module card text.
+KEYWORD_LABS = {
+    "01-multithreading.html": (
+        "Java Multithreading Virtual Lab",
+        "Explore Java multithreading with an interactive simulation of worker threads, shared task queues and CPU cores.",
+    ),
+    "02-thread-join.html": (
+        "Java Thread Join Virtual Lab",
+        "Practice Java Thread.join() in an interactive simulation and discover how a main thread waits for worker threads to finish.",
+    ),
+    "03-java-thread-states.html": (
+        "Java Thread States & Lifecycle Virtual Lab",
+        "Explore the Java thread lifecycle through interactive experiments: NEW, RUNNABLE, RUNNING, WAITING, TIMED_WAITING, BLOCKED and TERMINATED.",
+    ),
+    "03-synchronization-race-condition-deadlock.html": (
+        "Java Synchronization, Race Conditions & Deadlock Lab",
+        "Investigate Java race conditions, thread synchronization and deadlock in four interactive scenarios using shared data and locks.",
+    ),
+    "04-wait-notify.html": (
+        "Java Wait and Notify Virtual Lab",
+        "Learn Java wait() and notify() through four interactive robot scenarios demonstrating thread coordination and monitor-based communication.",
+    ),
+    "05-read-write-locks.html": (
+        "Java Read-Write Lock Virtual Lab",
+        "Experiment with Java read-write locks in four interactive scenarios and learn when readers can share access and writers require exclusive access.",
+    ),
+    "06-semaphore.html": (
+        "Java Semaphore Virtual Lab",
+        "Learn Java semaphores in four interactive scenarios: acquire and release permits to coordinate threads and manage limited shared resources.",
+    ),
+}
+
+def apply_keyword_targeting(site):
+    """Give every canonical page a clear search topic without editing its assets or controls."""
+    from html import unescape
+    from urllib.parse import unquote
+    from xml.etree import ElementTree as ET
+    site = Path(site)
+    ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    urls = [n.text for n in ET.parse(site / "sitemap.xml").findall("s:url/s:loc", ns)]
+    for url in urls:
+        name = unquote(url.removeprefix(SITE_URL)) or "index.html"
+        path = site / name
+        source = path.read_text(encoding="utf-8")
+        head, sep, body = source.partition("</head>")
+        if not sep:
+            raise ValueError(f"Missing HTML head in {name}")
+        old_title = re.search(r"<title>(.*?)</title>", head, re.S)
+        old_desc = re.search(r'<meta name="description" content="([^"]*)">', head)
+        title, desc = KEYWORD_PAGES.get(name, (
+            unescape(old_title.group(1)) if old_title else "",
+            unescape(old_desc.group(1)) if old_desc else "",
+        ))
+        resource_name = None
+        if name.startswith("labs/ccp/") and path.name in KEYWORD_LABS:
+            resource_name, desc = KEYWORD_LABS[path.name]
+            title = resource_name + " | Prof. MKA"
+        elif name.startswith("labs/"):
+            # For newly uploaded labs use their own accurate title and description.
+            # Avoid duplicated "virtual lab" wording when the source already has it.
+            topic = title.split(" | ", 1)[0].strip()
+            resource_name = topic if re.search(r"\b(lab|simulator|simulation|studio)\b", topic, re.I) else topic + " Virtual Lab"
+            title = resource_name + " | Prof. MKA"
+        elif name.startswith("module-"):
+            topic = title.split(" | ", 1)[0].strip()
+            title = topic + " | Virtual Labs | Prof. MKA"
+        head = re.sub(r"<title>.*?</title>", lambda _: f"<title>{E(title)}</title>", head, count=1, flags=re.S)
+        for attr, value in (("name=\"description\"", desc), ("property=\"og:title\"", title),
+                            ("property=\"og:description\"", desc), ("name=\"twitter:title\"", title),
+                            ("name=\"twitter:description\"", desc)):
+            head = re.sub(r'(<meta ' + attr + r' content=")[^"]*(")', lambda m: m[1] + E(value) + m[2], head, count=1)
+        def refresh_schema(match):
+            graph = json.loads(match[2])
+            for node in graph.get("@graph", []):
+                identity = node.get("@id")
+                if identity == url + "#webpage":
+                    node.update(name=title, description=desc)
+                elif identity == url + "#lab" and resource_name:
+                    node.update(name=resource_name, description=desc)
+                elif identity == url + "#course":
+                    node["description"] = desc
+                elif identity == SITE_URL + "concurrent-programming.html#course":
+                    node["description"] = KEYWORD_PAGES["concurrent-programming.html"][1]
+                if node.get("@type") == "Course":
+                    for part in node.get("hasPart", []):
+                        target = unquote(part.get("url", "").removeprefix(SITE_URL))
+                        if target.startswith("labs/ccp/") and Path(target).name in KEYWORD_LABS:
+                            part["name"] = KEYWORD_LABS[Path(target).name][0]
+            serialized = json.dumps(graph, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+            return match[1] + serialized + match[3]
+        head = re.sub(r'(<script type="application/ld\+json">)(.*?)(</script>)', refresh_schema, head, flags=re.S)
+        if name == "index.html":
+            body = body.replace("<h1>Prof. MKA<br><span>Research Group</span></h1>", "<h1>Prof. MKA <br><span>Research Group</span></h1>", 1)
+        elif name == "research.html":
+            body = body.replace("<h1>AI, computing &amp; interdisciplinary research</h1>", "<h1>Artificial intelligence &amp; computing research</h1>", 1)
+        elif name == "publications.html":
+            body = body.replace("<h1>Research publications</h1>", "<h1>Maythem K. Abbas &amp; group publications</h1>", 1)
+        elif name == "leader.html":
+            # Use the known alternate publication name and institutional context
+            # in visible copy and retain the original CV-derived biography.
+            body = body.replace("<h1>Dr. Maythem Kamal Abbas Al-Adilee</h1>",
+                "<h1>Dr. Maythem Kamal Abbas Al-Adilee</h1><p>Also published as Maythem K. Abbas · Asia Pacific University of Technology and Innovation (APU)</p>", 1)
+        elif name == "academic-excellence.html":
+            body = body.replace("<h1>Academic Excellence</h1>", "<h1>Academic Excellence: Virtual Labs</h1>", 1)
+            body = body.replace("Explore interactive virtual labs and useful study materials from Prof. MKA Research Group. Build practical skills, strengthen your understanding and excel in your modules.",
+                "Explore free interactive computer science virtual labs and study materials from Prof. MKA Research Group. Practice Java concurrent programming and build practical skills.", 1)
+        elif name == "concurrent-programming.html":
+            body = body.replace("<h1>Concurrent Programming (CCP)</h1>", "<h1>Concurrent Programming (CCP): Java Virtual Labs</h1>", 1)
+            body = re.sub(r'(<h1>Concurrent Programming \(CCP\): Java Virtual Labs</h1><p>).*?(</p>)',
+                lambda m: m[1] + E(desc) + m[2], body, count=1, flags=re.S)
+            def update_card(m):
+                item = KEYWORD_LABS.get(Path(unquote(m[1])).name)
+                if not item:
+                    return m[0]
+                return re.sub(r"<h3>.*?</h3><p>.*?</p>", lambda _: "<h3>" + E(item[0]) + "</h3><p>" + E(item[1]) + "</p>", m[0], count=1, flags=re.S)
+            body = re.sub(r'<a class="ae-card" href="(labs/ccp/[^"]+)">.*?</a>', update_card, body, flags=re.S)
+        elif name == "labs/ccp/01-multithreading.html":
+            body = body.replace("<h1>Multithreading Virtual Lab</h1>", "<h1>Java Multithreading Virtual Lab</h1>", 1)
+        elif name == "labs/ccp/02-thread-join.html":
+            body = body.replace("<h1>Thread JOIN — Virtual Lab</h1>", "<h1>Java Thread Join — Virtual Lab</h1>", 1)
+        path.write_text(head + sep + body, encoding="utf-8")
+    print(f"Search topic targeting: {len(urls)} canonical pages with aligned titles, descriptions and structured data.")
+
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--deploy',action='store_true');args=ap.parse_args()
     # Keep editable site/Labs and generated site/labs separate on every OS.
@@ -696,5 +865,6 @@ def main():
     from academic_excellence import apply_academic_excellence
     apply_academic_excellence(ROOT/"site", deploy=args.deploy)
     apply_discoverability(ROOT/"site")
+    apply_keyword_targeting(ROOT/"site")
     print("Generated:",{k:len(v) for k,v in result.items()})
 if __name__=="__main__":main()
