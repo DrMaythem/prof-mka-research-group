@@ -827,6 +827,54 @@ def apply_keyword_targeting(site):
     print(f"Search topic targeting: {len(urls)} canonical pages with aligned titles, descriptions and structured data.")
 
 
+# Google Analytics 4 is enabled only on the published project, with advertising
+# features disabled. The same installer is applied to every page in the sitemap,
+# including automatically discovered future modules and lab files.
+ANALYTICS_ID = "G-GRYSCB3205"
+ANALYTICS_CODE = r"""<script id="mka-google-analytics">
+(function(){
+  "use strict";
+  const id="__MKA_MEASUREMENT_ID__", project="/prof-mka-research-group/";
+  if(location.protocol!=="https:" || location.hostname!=="drmaythem.github.io" || !location.pathname.startsWith(project))return;
+  window.dataLayer=window.dataLayer||[];
+  function gtag(){window.dataLayer.push(arguments);}
+  window.gtag=window.gtag||gtag;
+  window.gtag("consent","default",{ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied"});
+  window.gtag("js",new Date());
+  window.gtag("config",id,{
+    allow_google_signals:false,
+    allow_ad_personalization_signals:false,
+    cookie_prefix:"mka",
+    cookie_path:project,
+    cookie_domain:"none",
+    cookie_flags:"SameSite=Lax;Secure"
+  });
+  const script=document.createElement("script");
+  script.async=true;
+  script.src="https://www.googletagmanager.com/gtag/js?id="+encodeURIComponent(id);
+  document.head.appendChild(script);
+})();
+</script>"""
+
+def apply_google_analytics(site):
+    """Install the Analytics tag in every canonical generated HTML document."""
+    from urllib.parse import unquote
+    from xml.etree import ElementTree as ET
+    site=Path(site)
+    ns={"s":"http://www.sitemaps.org/schemas/sitemap/0.9"}
+    urls=[n.text for n in ET.parse(site/"sitemap.xml").findall("s:url/s:loc",ns)]
+    code=ANALYTICS_CODE.replace("__MKA_MEASUREMENT_ID__",ANALYTICS_ID)
+    for url in urls:
+        name=unquote(url.removeprefix(SITE_URL)) or "index.html"
+        path=site/name
+        source=path.read_text(encoding="utf-8")
+        source=re.sub(r"<!-- mka-analytics -->.*?<!-- /mka-analytics -->\s*","",source,flags=re.S)
+        source,count=re.subn(r"<head\b[^>]*>",lambda m:m[0]+"\n<!-- mka-analytics -->\n"+code+"\n<!-- /mka-analytics -->\n",source,count=1,flags=re.I)
+        if count!=1:raise ValueError(f"Missing head for analytics: {name}")
+        path.write_text(source,encoding="utf-8")
+    print(f"Google Analytics installed on {len(urls)} canonical pages.")
+
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--deploy',action='store_true');args=ap.parse_args()
     # Keep editable site/Labs and generated site/labs separate on every OS.
@@ -866,5 +914,6 @@ def main():
     apply_academic_excellence(ROOT/"site", deploy=args.deploy)
     apply_discoverability(ROOT/"site")
     apply_keyword_targeting(ROOT/"site")
+    apply_google_analytics(ROOT/"site")
     print("Generated:",{k:len(v) for k,v in result.items()})
 if __name__=="__main__":main()
