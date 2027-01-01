@@ -44,6 +44,8 @@ def transform(tables):
         raw=tables[sheet]; hdr=[str(value(x) or "").casefold() for x in raw[0]]
         for key in columns:
             if key.casefold() not in hdr: raise ValueError(f"Missing {key} column in {sheet}")
+        if sheet=="Publications":
+            columns=columns+[k for k in ("Authors","Affiliations","Venue","Publisher URL","Research Summary","Keywords","License") if k.casefold() in hdr and k not in columns]
         items=[]
         for rn,row in enumerate(raw[1:],2):
             item={k:value(row[hdr.index(k.casefold())]) if hdr.index(k.casefold())<len(row) else None for k in columns}
@@ -198,6 +200,7 @@ def structured(page,d):
         for i,x in enumerate(sorted(d["Publications"],key=year_order,reverse=True),1):
             item={"@type":"ScholarlyArticle","name":fmt(x.get("Title"))}
             doi=fmt(x.get("DOI"))
+            if x.get("ProfileURL"):item["mainEntityOfPage"]={"@type":"WebPage","@id":SITE_URL+x["ProfileURL"]}
             if doi and re.match(r"^10\.\d{4,9}/\S+$",doi):item["url"]="https://doi.org/"+doi
             items.append({"@type":"ListItem","position":i,"item":item})
         doc["mainEntity"]={"@type":"ItemList","itemListElement":items,"numberOfItems":len(items)}
@@ -231,7 +234,10 @@ def card_award(x):
     return f'<article class="award" data-award-finish="{award_finish(x)}">'+img_html(x.get("Image"),x["Title"])+meta_html(x.get("Year"),scope_label(x))+f'<h2>{E(x["Title"])}</h2>'+ (f'<p>{E(x["Description"])}</p>' if x.get("Description") else "")+'</article>'
 def card_pub(x):
     doi=fmt(x.get("DOI"));lnk=link_html("DOI / publisher ↗","https://doi.org/"+doi,"doi") if re.match(r"^10\.\d{4,9}/\S+$",doi) else ""
-    return f'<article class="publication"><div class="pub-year">{E(x.get("Year") or "—")}</div><div>'+meta_html("Published",x.get("Type"),x.get("Indexing"),scope_label(x))+f'<h2>{E(x["Title"])}</h2><p class="citation">{E(x.get("Citation"))}</p>'+lnk+(f'<p class="note">{E(x["Note"])}</p>' if x.get("Note") else "")+'</div></article>'
+    profile=fmt(x.get("ProfileURL"))
+    title=f'<a class="publication-title-link" href="{E(profile)}">{E(x["Title"])}</a>' if profile else E(x["Title"])
+    visit=f'<a class="publication-profile-link" href="{E(profile)}" aria-label="View publication profile: {E(x["Title"])}">View publication profile →</a>' if profile else ""
+    return f'<article class="publication"><div class="pub-year">{E(x.get("Year") or "—")}</div><div>'+meta_html("Published",x.get("Type"),x.get("Indexing"),scope_label(x))+f'<h2>{title}</h2><p class="citation">{E(x.get("Citation"))}</p>'+visit+lnk+(f'<p class="note">{E(x["Note"])}</p>' if x.get("Note") else "")+'</div></article>' 
 def card_project(x):
     return '<article class="project">'+meta_html(x.get("Status"),x.get("Year"),scope_label(x))+f'<h3>{E(x["Title"])}</h3><p>{E(x.get("Description"))}</p>'+link_html("Project details ↗",x.get("Link"),"doi")+'</article>'
 def initials(name):return "".join(x[0].upper() for x in fmt(name).split()[:2])
@@ -532,6 +538,12 @@ def apply_seo(d,deploy=False):
     new_links=" for(const [key,label,url] of "+profile_config+")addLink($(id),label+' ↗',profile[key]||window.MKA_DATA?.Profile?.[key]||url);"
     if old_links in js:js=js.replace(old_links,new_links,1)
     else:js=re.sub(r" for\(const \[key,label,url\] of \[.*?\]\)addLink\(\$\(id\),label\+' ↗',profile\[key\]\|\|window\.MKA_DATA\?\.Profile\?\.\[key\]\|\|url\);",lambda m:new_links,js,count=1)
+    if "publicationTitleLink" not in js:
+        anchor="body.append(e('h3','',x.Title),e('p','citation',x.Citation));"
+        replacement="""const publicationTitleLink=e('h3');const profilePath=x.ProfileURL||window.MKA_DATA?.Publications?.find(r=>String(r.Title||'').trim().toLowerCase()===String(x.Title||'').trim().toLowerCase()&&String(r.Year||'')===String(x.Year||''))?.ProfileURL;
+if(typeof profilePath==='string'&&/^publication-[a-f0-9]{20}\\.html$/.test(profilePath)){const a=e('a','publication-title-link',x.Title);a.href=profilePath;publicationTitleLink.append(a);body.append(publicationTitleLink,e('p','citation',x.Citation));const view=e('a','publication-profile-link','View publication profile →');view.href=profilePath;view.setAttribute('aria-label','View publication profile: '+x.Title);body.append(view)}else{publicationTitleLink.textContent=x.Title;body.append(publicationTitleLink,e('p','citation',x.Citation));}"""
+        if anchor not in js:raise ValueError("Publication renderer changed; cannot safely add profile links")
+        js=js.replace(anchor,replacement,1)
     js_path.write_text(js,encoding="utf-8")
     wb=site/"workbook.js";w=wb.read_text(encoding="utf-8")
     if "mode:'published'" not in w:
@@ -549,6 +561,9 @@ def apply_seo(d,deploy=False):
 .leader-body h2#leaderName{font-size:28px;line-height:1.25;margin:0 0 8px}
 .project h3{margin:3px 0;font-size:16px;line-height:1.42}
 .seo-section-heading{margin-top:18px;margin-bottom:12px}
+.publication-title-link{color:var(--ink);text-decoration:none}
+.publication-title-link:hover,.publication-title-link:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.publication-profile-link{display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-size:13px;font-weight:750;text-decoration:underline;text-underline-offset:3px;margin-right:14px}
 /* Improve small-text contrast without changing the theme or the logo art. */
 body:not(.dark){--accent:#006b88}
 .nav .brand .nav-animated-logo{animation:none;will-change:auto}
@@ -875,6 +890,205 @@ def apply_google_analytics(site):
     print(f"Google Analytics installed on {len(urls)} canonical pages.")
 
 
+# Research publication profiles. One shared renderer produces crawlable pages
+# from the public Publications worksheet; no publisher abstracts or PDFs are fetched.
+def profile_doi(record):
+    doi = fmt(record.get("DOI"))
+    doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", doi, flags=re.I)
+    return doi if re.fullmatch(r"10\.\d{4,9}/\S+", doi, re.I) else ""
+
+
+def assign_publication_profiles(records):
+    # Prefer DOI identity (stable when title/citation/year formatting changes).
+    # For records without a valid DOI use bibliographic identity, not row index.
+    doi_titles = defaultdict(set)
+    for x in records:
+        doi = profile_doi(x).casefold()
+        if doi:
+            doi_titles[doi].add(normalize(x.get("Title")))
+    for x in records:
+        doi = profile_doi(x).casefold()
+        ambiguous = bool(doi and len(doi_titles[doi]) > 1)
+        if doi and not ambiguous:
+            identity = "doi:" + doi
+        else:
+            identity = "record:" + "|".join(normalize(x.get(k)) for k in ("Title", "Year", "Type"))
+        x["ProfileURL"] = "publication-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20] + ".html"
+        if ambiguous:
+            x["ProfileDOIAmbiguous"] = True
+
+
+def citation_parts(record):
+    """Display citation excerpts, without inventing author or venue fields."""
+    citation, title = fmt(record.get("Citation")), fmt(record.get("Title"))
+    authors, venue = fmt(record.get("Authors")), fmt(record.get("Venue"))
+    position = re.search(re.escape(title), citation, flags=re.I) if title else None
+    if position:
+        prefix = citation[:position.start()].strip(' \t,;"“”‘’')
+        prefix = re.sub(r"\s*(?:\(\s*(?:19|20)\d{2}[^)]*\)|(?:19|20)\d{2})[.,]?\s*$", "", prefix).strip(' \t,;"“”‘’')
+        suffix = citation[position.end():].strip(' \t,;."“”‘’')
+        if not authors:
+            authors = prefix
+        if not venue:
+            venue = suffix
+    return authors, venue
+
+
+def profile_summary(record):
+    # Only an explicitly supplied public, original research summary is shown.
+    # Do not infer a summary from title, fetch abstracts, or host full text.
+    return fmt(record.get("Research Summary"))
+
+
+def publication_profile_description(record):
+    title, year = fmt(record.get("Title")), fmt(record.get("Year"))
+    lead = "Publication profile" + (" (" + year + ")" if year else "") + ": "
+    tail = " — Prof. MKA Research Group."
+    text = lead + title + tail
+    if len(text) > 160:
+        text = lead + title[:max(24, 160-len(lead)-len(tail)-1)].rstrip() + "…" + tail
+    return text
+
+
+def profile_schema(record, d, title, desc, url):
+    website = {"@type":"WebSite", "@id":SITE_URL+"#website", "url":SITE_URL, "name":GROUP_NAME, "inLanguage":"en", "publisher":{"@id":SITE_URL+"#research-group"}}
+    page = {"@type":"WebPage", "@id":url+"#webpage", "url":url, "name":title, "description":desc, "inLanguage":"en", "isPartOf":{"@id":website["@id"]}, "about":{"@id":url+"#publication"}, "breadcrumb":{"@id":url+"#breadcrumb"}}
+    article = {"@type":"ScholarlyArticle", "@id":url+"#publication", "name":fmt(record["Title"]), "headline":fmt(record["Title"])}
+    for schema_prop, field in (("citation", "Citation"), ("genre", "Type")):
+        if fmt(record.get(field)):
+            article[schema_prop] = fmt(record[field])
+    if record.get("Year"):
+        article["datePublished"] = str(record["Year"])
+    if profile_summary(record):
+        article["description"] = profile_summary(record)
+    doi = "" if record.get("ProfileDOIAmbiguous") else profile_doi(record)
+    if doi:
+        article["identifier"] = {"@type":"PropertyValue", "propertyID":"DOI", "value":doi}
+        article["url"] = "https://doi.org/" + quote(doi, safe="/():;._-")
+    elif valid_url(record.get("Publisher URL")):
+        article["url"] = valid_url(record["Publisher URL"])
+    crumb = {"@type":"BreadcrumbList", "@id":url+"#breadcrumb", "itemListElement":[
+        {"@type":"ListItem", "position":i, "name":name, "item":href}
+        for i,(name,href) in enumerate((("Home",SITE_URL),("Publications",SITE_URL+"publications.html"),(fmt(record["Title"]),url)),1)]}
+    return json.dumps({"@context":"https://schema.org", "@graph":[website,group_schema(d),person_schema(d["Profile"]),page,article,crumb]}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+PUBLICATION_PROFILE_CSS = r"""
+/* Publication profile: inherits the exact site theme and shared navigation. */
+.publication-crumb{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin:0 0 25px}
+.publication-crumb a,.publication-back{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.publication-profile .heading h1{font-size:clamp(28px,4.3vw,49px);line-height:1.17;overflow-wrap:anywhere;max-width:24ch}
+.publication-profile .heading{margin-bottom:22px}
+.publication-profile .meta{flex-wrap:wrap;gap:7px 12px}
+.publication-profile-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(235px,.9fr);gap:18px;align-items:start}
+.publication-profile-card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:clamp(18px,3vw,28px);min-width:0;overflow-wrap:anywhere}
+.publication-profile-card h2{font-size:clamp(18px,2.1vw,23px);margin:0 0 16px;line-height:1.25}
+.publication-profile-card dl{margin:0;display:grid;gap:0}
+.publication-profile-card dl>div{padding:12px 0;border-top:1px solid var(--border)}
+.publication-profile-card dt{font-size:12px;color:var(--muted);font-weight:750;margin-bottom:5px;text-transform:uppercase;letter-spacing:.04em}
+.publication-profile-card dd{margin:0;font-size:15px;line-height:1.55}
+.publication-profile-card p{line-height:1.6;margin:8px 0 0;color:var(--ink)}
+.publication-profile-card .muted{color:var(--muted);font-size:13px}
+.publication-profile-card .button{display:inline-flex;max-width:100%;white-space:normal;align-items:center;margin:8px 0 4px}
+.publication-profile-card.wide{grid-column:1/-1}
+.publication-profile-card .citation{color:var(--ink);font-size:15px;line-height:1.65;white-space:pre-wrap}
+.publication-profile-actions{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:25px}
+.publication-profile .note{margin-top:18px;font-size:13px;color:var(--muted)}
+@media(max-width:780px){.publication-profile-grid{grid-template-columns:1fr}.publication-profile .heading h1{max-width:none}}
+"""
+
+
+def publication_profile_body(record):
+    authors, venue = citation_parts(record)
+    rows = (("Authors (as cited)", authors), ("Publication year", record.get("Year")),
+            ("Publication type", record.get("Type")), ("Venue and bibliographic details", venue),
+            ("Indexing (recorded)", record.get("Indexing")), ("Research role / scope", record.get("Scope")),
+            ("Affiliations", record.get("Affiliations")), ("License", record.get("License")), ("Keywords", record.get("Keywords")))
+    details = "".join(f'<div><dt>{E(label)}</dt><dd>{E(value)}</dd></div>' for label,value in rows if fmt(value))
+    doi = "" if record.get("ProfileDOIAmbiguous") else profile_doi(record)
+    official = ("https://doi.org/"+quote(doi, safe="/():;._-")) if doi else valid_url(record.get("Publisher URL"))
+    action = link_html("View official publication ↗", official, "button primary") if official else '<p class="muted">No verified DOI or publisher link is recorded for this publication.</p>'
+    if doi:
+        action += '<p class="muted">DOI: '+E(doi)+'</p>'
+    if record.get("ProfileDOIAmbiguous"):
+        action += '<p class="muted">The recorded DOI is shared by different titles; verify the DOI before linking.</p>'
+    summary = profile_summary(record)
+    summary_html = '<article class="publication-profile-card wide"><h2>Research overview</h2><p>'+E(summary)+'</p></article>' if summary else ""
+    cite_html = '<article class="publication-profile-card wide"><h2>Full bibliographic citation</h2><p class="citation">'+E(record.get("Citation"))+'</p></article>' if fmt(record.get("Citation")) else ""
+    note_html = '<p class="note">'+E(record.get("Note"))+'</p>' if fmt(record.get("Note")) else ""
+    return ('<main id="main"><section class="section shell publication-profile">'
+        '<nav class="publication-crumb" aria-label="Breadcrumb"><a href="./">Home</a><span aria-hidden="true">/</span><a href="publications.html">Publications</a><span aria-hidden="true">/</span><span aria-current="page">Publication profile</span></nav>'
+        '<div class="heading"><p class="kicker">Research publication</p><h1>'+E(record["Title"])+'</h1>'+meta_html("Published",record.get("Type"),record.get("Year"),record.get("Indexing"))+'</div>'
+        '<div class="publication-profile-grid"><article class="publication-profile-card"><h2>Publication details</h2><dl>'+details+'</dl>'+note_html+'</article>'
+        '<aside class="publication-profile-card"><h2>Official publication</h2>'+action+'<p class="muted">Full text remains on the official publisher’s website, subject to its access and copyright terms.</p></aside>'
+        +summary_html+cite_html+'</div>'
+        '<div class="publication-profile-actions"><a class="publication-back" href="publications.html">← Back to all publications</a><a class="publication-back" href="research.html">Explore research areas</a></div>'
+        '</section></main>')
+
+
+PROFILE_NAV_SCRIPT = r"""<script id="mka-publication-navigation">
+(function(){
+  const theme=document.getElementById('theme');
+  if(theme)theme.addEventListener('click',()=>{
+    const dark=document.body.classList.toggle('dark');
+    theme.setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode');
+    try{localStorage.setItem('mka-theme',dark?'dark':'light')}catch(e){}
+  });
+  const toggle=document.getElementById('navToggle'), nav=document.getElementById('navigation');
+  if(toggle&&nav){toggle.addEventListener('click',()=>toggle.setAttribute('aria-expanded',String(nav.classList.toggle('open'))));
+    for(const a of nav.querySelectorAll('a'))a.addEventListener('click',()=>{nav.classList.remove('open');toggle.setAttribute('aria-expanded','false')});}
+  for(const logo of document.querySelectorAll('.nav-animated-logo')){
+    const sources=['assets/animated-logo.gif','assets/animated-logo.png','assets/logo.webp'];let i=0;
+    const fallback=()=>{if(i<sources.length)logo.src=sources[i++]};logo.addEventListener('error',fallback);if(logo.complete&&!logo.naturalWidth)fallback();
+  }
+  const year=document.getElementById('currentYear');if(year)year.textContent=new Date().getFullYear();
+})();
+</script>"""
+
+
+def apply_publication_profiles(site, d):
+    """Generate from the built Publications shell, preserving nav, theme and logo."""
+    site=Path(site)
+    # Only remove files previously generated by this feature, never arbitrary pages.
+    for old in site.glob("publication-*.html"):
+        if re.fullmatch(r"publication-[a-f0-9]{20}\.html",old.name) and '<!-- mka-generated-publication-profile -->' in old.read_text(encoding="utf-8"):
+            old.unlink()
+    base=(site/"publications.html").read_text(encoding="utf-8")
+    # The shared shell has the live stylesheet, navigation and early shared-theme
+    # hook. Each static profile needs no workbook reader or full record snapshot.
+    base=re.sub(r'<script\b[^>]*\bsrc="(?:data/records\.js|workbook\.js|main\.js)(?:\?[^"\n]*)?"[^>]*>\s*</script>',"",base,flags=re.I)
+    base=base.replace('<body data-page="publications">','<body data-page="publication-profile"><!-- mka-generated-publication-profile -->',1)
+    base=base.replace('href="publications.html" class="active" aria-current="page"','href="publications.html" class="active"',1)
+    base=re.sub(r'<noscript>.*?</noscript>', '<noscript><p class="seo-noscript">Publication information and links remain available without JavaScript.</p></noscript>',base,flags=re.S)
+    base=base.replace('</body>',PROFILE_NAV_SCRIPT+'</body>',1)
+    base=base.replace('</head>','<style id="mka-publication-profile">'+PUBLICATION_PROFILE_CSS+'</style>\n</head>',1)
+    # A duplicate citation for the same actual publication links to the same profile.
+    # Distinct records with duplicate DOI are separated by their own title identity.
+    paths=[]
+    for record in d["Publications"]:
+        path=record["ProfileURL"]
+        if path in paths:
+            continue
+        url=SITE_URL+path
+        title=fmt(record["Title"])+(f" ({record['Year']})" if record.get("Year") else "")+" | Prof. MKA Research Group"
+        desc=publication_profile_description(record)
+        s=re.sub(r'<title>.*?</title>',lambda _: '<title>'+E(title)+'</title>',base,count=1,flags=re.S)
+        for attr,value in (("name=\"description\"",desc),("property=\"og:type\"","website"),("property=\"og:title\"",title),("property=\"og:description\"",desc),("property=\"og:url\"",url),("name=\"twitter:title\"",title),("name=\"twitter:description\"",desc)):
+            s=re.sub(r'(<meta '+attr+r' content=")[^"]*(")',lambda m:m[1]+E(value)+m[2],s,count=1)
+        s=re.sub(r'(<link rel="canonical" href=")[^"]*(")',lambda m:m[1]+E(url)+m[2],s,count=1)
+        s=re.sub(r'(<script type="application/ld\+json">).*?(</script>)',lambda m:m[1]+profile_schema(record,d,title,desc,url)+m[2],s,count=1,flags=re.S)
+        s, count = re.subn(r'<main\b[^>]*>.*?</main>',lambda _:publication_profile_body(record),s,count=1,flags=re.S)
+        if count!=1:raise ValueError("Publication template missing main section")
+        (site/path).write_text(s,encoding="utf-8")
+        paths.append(path)
+    sitemap=site/"sitemap.xml"
+    existing=sitemap.read_text(encoding="utf-8")
+    entries="".join(f"  <url><loc>{E(SITE_URL+path)}</loc></url>\n" for path in paths if "<loc>"+E(SITE_URL+path)+"</loc>" not in existing)
+    sitemap.write_text(existing.replace("</urlset>",entries+"</urlset>"),encoding="utf-8")
+    print(f"Publication profiles: {len(paths)} public records generated from Publications worksheet.")
+
+
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--deploy',action='store_true');args=ap.parse_args()
     # Keep editable site/Labs and generated site/labs separate on every OS.
@@ -904,6 +1118,7 @@ def main():
     book=load_workbook(SOURCE,read_only=True,data_only=True)
     result=transform({sheet:[list(r) for r in book[sheet].values] for sheet in book.sheetnames});book.close()
     enrich_academic_profile(result["Profile"])
+    assign_publication_profiles(result["Publications"])
     TARGET.parent.mkdir(parents=True,exist_ok=True)
     payload=json.dumps(result,ensure_ascii=False,**({"separators":(",",":")} if args.deploy else {"indent":2})).replace("\u2028","\\u2028").replace("\u2029","\\u2029")
     TARGET.write_text("window.MKA_DATA = "+payload+";\n",encoding="utf-8")
@@ -912,6 +1127,7 @@ def main():
     apply_seo(result,args.deploy)
     from academic_excellence import apply_academic_excellence
     apply_academic_excellence(ROOT/"site", deploy=args.deploy)
+    apply_publication_profiles(ROOT/"site", result)
     apply_discoverability(ROOT/"site")
     apply_keyword_targeting(ROOT/"site")
     apply_google_analytics(ROOT/"site")
